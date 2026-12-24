@@ -568,8 +568,6 @@ void ServerAnimations::HandleWeapons( CCSGOPlayerAnimState* pAnimState, C_Animat
 	if ( data && data->m_weapon_type == WEAPONTYPE_KNIFE && pAnimState->m_weapon->m_flNextPrimaryAttack() + .4f < g_csgo.m_globals->m_curtime )
 		swing_left = true;
 
-	printf_s("Swing_left %i\n", swing_left);
-
 	switch ( viewmodel_act )
 	{
 	case 0:
@@ -662,7 +660,6 @@ void ServerAnimations::HandleWeapons( CCSGOPlayerAnimState* pAnimState, C_Animat
 
 		// todo: ACT_SHOTGUN_RELOAD_START, ACT_SHOTGUN_RELOAD_FINISH
 	default:
-		printf_s( "viewmodel_act: %i\n", viewmodel_act );
 		break;
 	}
 }

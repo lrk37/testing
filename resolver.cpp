@@ -198,34 +198,8 @@ int Resolver::GetTimingOffset( AimPlayer* data )
 	if ( data->m_update_offsets.empty() )
 		return 0;
 
-	static std::vector<std::pair<int, int>> options;
-	options.clear();
-
-	for ( int i = 0; i < data->m_update_offsets.size(); i++ )
-	{
-		auto* cur = &data->m_update_offsets[ i ];
-
-		// we probably dont want to use anim timing if they stopped triggering anim.
-		if ( i == 0 && data->m_last_update_time - cur->second > 1.1f )
-			return 0;
-
-		for ( int j = i + 1; j < data->m_update_offsets.size(); j++ )
-		{
-			auto* old = &data->m_update_offsets[ j ];
-
-			for ( int k = j + 1; k < data->m_update_offsets.size(); k++ )
-			{
-				auto* older = &data->m_update_offsets[ k ];
-
-				if ( cur->first == old->first && cur->first == older->first )
-					options.push_back( { cur->first, AimPlayer::LBYDelayType_t::CONSTANT } );
-				else if ( cur->first - old->first == old->first - older->first )
-					options.push_back( { cur->first - old->first, AimPlayer::LBYDelayType_t::REPEATING } );
-			}
-		}
-	}
-
-	if ( options.empty() )
+	// we probably dont want to use anim timing if they stopped triggering anim.
+	if ( data->m_last_update_time - data->m_update_offsets.front().second > 1.1f )
 		return 0;
 
 	struct frequency_t
@@ -234,20 +208,53 @@ int Resolver::GetTimingOffset( AimPlayer* data )
 		int repeating_count = 0;
 	};
 
-	static std::unordered_map<int, frequency_t> freq;
-	freq.clear();
+	std::array< frequency_t, max_ticks + 1 > freq{};
 
-	for ( const auto& option : options )
+	// count the same options as the old triple loop, but in O(n^2) instead of O(n^3).
+	// a constant option needs 3 equal values, a repeating option needs 3 values with the same difference.
+	std::unordered_map<int, int> prefix_count;
+	std::unordered_map<int, int> suffix_count;
+
+	for ( const auto& entry : data->m_update_offsets )
+		++suffix_count[ entry.first ];
+
+	const int count = (int)data->m_update_offsets.size();
+
+	for ( int j = 0; j < count; j++ )
 	{
-		// this is impossible.
-		// 0.58 / 37.12 is max time.
-		if ( option.first > max_ticks || option.first < 0 )
-			continue;
+		const int value = data->m_update_offsets[ j ].first;
 
-		if ( option.second == AimPlayer::LBYDelayType_t::CONSTANT )
-			freq[ option.first ].constant_count++;
-		else if ( option.second == AimPlayer::LBYDelayType_t::REPEATING )
-			freq[ option.first ].repeating_count++;
+		auto suffix_it = suffix_count.find( value );
+		if ( suffix_it != suffix_count.end() && --suffix_it->second == 0 )
+			suffix_count.erase( suffix_it );
+
+		int same_before = 0;
+		auto prefix_it = prefix_count.find( value );
+		if ( prefix_it != prefix_count.end() )
+			same_before = prefix_it->second;
+
+		int same_after = 0;
+		suffix_it = suffix_count.find( value );
+		if ( suffix_it != suffix_count.end() )
+			same_after = suffix_it->second;
+
+		if ( value >= 0 && value <= max_ticks )
+			freq[ value ].constant_count += same_before * same_after;
+
+		for ( int d = 1; d <= max_ticks; d++ )
+		{
+			auto before = prefix_count.find( value + d );
+			if ( before == prefix_count.end() )
+				continue;
+
+			auto after = suffix_count.find( value - d );
+			if ( after == suffix_count.end() )
+				continue;
+
+			freq[ d ].repeating_count += before->second * after->second;
+		}
+
+		++prefix_count[ value ];
 	}
 
 	int best_total = 0;
@@ -255,33 +262,24 @@ int Resolver::GetTimingOffset( AimPlayer* data )
 	int best_offset = 0;
 	int best_type = 0;
 
-	for ( const auto& entry : freq )
+	for ( int i = 0; i <= max_ticks; i++ )
 	{
-		int total = entry.second.constant_count + entry.second.repeating_count;
+		int total = freq[ i ].constant_count + freq[ i ].repeating_count;
 
 		if ( total > best_total )
 		{
 			best_total = total;
-			best_offset = entry.first;
-			best_type = entry.second.repeating_count > entry.second.constant_count ? AimPlayer::LBYDelayType_t::REPEATING : AimPlayer::LBYDelayType_t::CONSTANT;
+			best_offset = i;
+			best_type = freq[ i ].repeating_count > freq[ i ].constant_count ? AimPlayer::LBYDelayType_t::REPEATING : AimPlayer::LBYDelayType_t::CONSTANT;
 		}
 	}
 
 	// since 979 only triggers to one side
 	// we want to see if this is likely to be happening.
-	if ( best_offset > 0.f )
+	if ( best_offset > 0 )
 	{
-		for ( const auto& entry : freq )
-		{
-			if ( entry.first == best_offset - 1 )
-			{
-				if ( entry.second.constant_count + entry.second.repeating_count > best_total * 0.5f )
-				{
-					best_offset -= 1;
-					break;
-				}
-			}
-		}
+		if ( freq[ best_offset - 1 ].constant_count + freq[ best_offset - 1 ].repeating_count > best_total * 0.5f )
+			best_offset -= 1;
 	}
 
 	// clear this down here so the ting above ^ has a larger sample size to detect with.

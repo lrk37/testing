@@ -217,6 +217,13 @@ bool Aimbot::DelayShot( AimPlayer* data, LagRecord* record, float damage, float 
 	if ( !g_aimbot.m_settings.delay_shot || m_stop_next_tick || g_ctx.m_local->m_vecVelocity().length_2d() <= 0.1f || g_movement.m_fakewalking || !record || !( record->m_flags & FL_ONGROUND ) )
 		return false;
 
+	// nothing can ever delay the shot if both checks are off.
+	if ( !m_settings.delay_shot_damage && !m_settings.delay_shot_safety )
+		return false;
+
+	if ( !g_ctx.m_weapon_info )
+		return false;
+
 	struct StrippedTarget_t
 	{
 		vec3_t pos;
@@ -251,6 +258,17 @@ bool Aimbot::DelayShot( AimPlayer* data, LagRecord* record, float damage, float 
 		if ( g_Variables.m_bools[ "aimbot_reduce_delay_shot_intensity" ] && i % ( g_Variables.m_ints[ "aimbot_delay_shot_intensity" ] + 1 ) == 0 )
 			continue;
 
+		// lets favor results closer to where we are at in our choke cycle.
+		const float choke_progress = 1.f - ( ( static_cast<float>( i + 1 ) / g_ctx.m_max_lag ) * ( m_settings.delay_shot_strictness * 0.01f ) );
+
+		// skip the scan when neither check can trigger on this tick, even with max damage and max fake amount.
+		const float max_damage = g_ctx.m_weapon_info->m_damage;
+		const bool damage_can_improve = m_settings.delay_shot_damage && safety <= 1.f && max_damage * choke_progress > damage;
+		const bool safety_can_improve = m_settings.delay_shot_safety && choke_progress > safety && std::min( max_damage, hp ) >= std::min( damage, hp );
+
+		if ( !damage_can_improve && !safety_can_improve )
+			continue;
+
 		g_ctx.m_local->GetEyePos( &g_ctx.m_shoot_pos );
 
 		// no point to keep predicting if we can no longer hit.
@@ -267,10 +285,6 @@ bool Aimbot::DelayShot( AimPlayer* data, LagRecord* record, float damage, float 
 			if ( std::min( damage, hp * ( m_settings.delay_shot_strictness * 0.01f ) ) + ( shot_data.damage * scaler ) >= hp )
 				break;
 		}	
-
-		// lets favor results closer to where we are at in our choke cycle.
-		//float choke_progress = 1.f - ( ( ( g_ctx.m_lag + static_cast<float>( i + 1 ) ) / g_ctx.m_max_lag ) * 0.5f );
-		float choke_progress = 1.f - ( ( static_cast<float>( i + 1 ) / g_ctx.m_max_lag ) * ( m_settings.delay_shot_strictness * 0.01f ) );
 
 		// fake amt name is kinda misleading lol
 		// higher = safer
@@ -453,6 +467,33 @@ void Aimbot::think()
 
 	m_settings.Init();
 
+	// handle creation of our targ table (WE were getting weeird ass bugs w the array so we doing it this way)
+	{
+		m_sortable_players.clear();
+
+		for ( int i = 1; i <= g_csgo.m_globals->m_max_clients; i++ )
+		{
+			AimPlayer* data = &m_players[ i - 1 ];
+			if ( !IsValidTarget( data->m_player ) || data->m_player->dormant() || data->m_records.empty() || data->m_ignore )
+				continue;
+
+			m_sortable_players.push_back( data );
+		}
+	}
+
+	// no targets, skip the early stop prediction work.
+	if ( m_sortable_players.empty() )
+		return;
+
+	std::sort( m_sortable_players.begin(), m_sortable_players.end(), []( const AimPlayer* a, const AimPlayer* b )
+		{
+			if ( a->m_player->m_iHealth() != b->m_player->m_iHealth() )
+				return a->m_player->m_iHealth() < b->m_player->m_iHealth();
+
+			return g_ctx.m_shoot_pos.dist_to( a->m_player->m_vecOrigin() )
+				< g_ctx.m_shoot_pos.dist_to( b->m_player->m_vecOrigin() );
+		} );
+
 	UpdateEarlyStop();
 
 	if ( m_allow_auto_stop )
@@ -470,29 +511,6 @@ void Aimbot::think()
 		
 		return;
 	}
-
-	// handle creation of our targ table (WE were getting weeird ass bugs w the array so we doing it this way)
-	{
-		m_sortable_players.clear();
-
-		for ( int i = 1; i <= g_csgo.m_globals->m_max_clients; i++ )
-		{
-			AimPlayer* data = &m_players[ i - 1 ];
-			if ( !IsValidTarget( data->m_player ) || data->m_player->dormant() || data->m_records.empty() || data->m_ignore )
-				continue;
-
-			m_sortable_players.push_back( data );
-		}
-	}
-
-	std::sort( m_sortable_players.begin(), m_sortable_players.end(), []( const AimPlayer* a, const AimPlayer* b )
-		{
-			if ( a->m_player->m_iHealth() != b->m_player->m_iHealth() )
-				return a->m_player->m_iHealth() < b->m_player->m_iHealth();
-
-			return g_ctx.m_shoot_pos.dist_to( a->m_player->m_vecOrigin() )
-				< g_ctx.m_shoot_pos.dist_to( b->m_player->m_vecOrigin() );
-		} );
 
 	const bool OnTheFuckingGround = g_ctx.m_local->m_fFlags() & FL_ONGROUND && ( g_ctx.m_flags & FL_ONGROUND || !( g_ctx.m_buttons & IN_JUMP ) );
 

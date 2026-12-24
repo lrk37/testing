@@ -83,7 +83,6 @@ using ulong_t = unsigned long;
 #include "entoffsets.h"
 #include "entity.h"
 #include "server animation.h"
-#include "tickbase.h"
 #include "client.h"
 #include "gamerules.h"
 #include "hooks.h"

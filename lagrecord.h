@@ -264,11 +264,10 @@ public:
 	// we could check it against interp but its an intensive process for very little gain.
 	bool valid( float custom_time = 0.f, float custom_timebase = 0.f )
 	{
-		float shift_time = g_tickbase.m_pre_shift_ticks * g_csgo.m_globals->m_interval;
 		float simtime = custom_time == 0.f ? m_sim_time : custom_time;
 		float curtime = custom_timebase == 0.f ? g_csgo.m_globals->m_curtime : custom_timebase;
 
-		if ( simtime < floorf( ( curtime - shift_time ) - g_csgo.sv_maxunlag->GetFloat() ) )
+		if ( simtime < floorf( curtime - g_csgo.sv_maxunlag->GetFloat() ) )
 			return false;
 
 		float correct = 0;
@@ -279,6 +278,6 @@ public:
 
 		correct = std::clamp( correct, 0.f, g_csgo.sv_maxunlag->GetFloat() );
 
-		return fabsf( correct - ( ( curtime - shift_time ) - simtime ) ) <= 0.2f;
+		return fabsf( correct - ( curtime - simtime ) ) <= 0.2f;
 	}
 };

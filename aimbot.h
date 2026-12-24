@@ -219,13 +219,23 @@ public:
 		m_cant_predict_lby = true;
 		m_facing_player = nullptr;
 
-		// do not carry resolver timing data over from a previous life.
+		// do not carry resolver data over from a previous life.
 		m_logged_timer = -1;
 		m_last_update_time = 0.f;
 		m_update_increment = 0.f;
 		m_update_offsets.clear();
 		m_blacklisted_timings.clear();
 		m_blacklisted_angles.clear();
+		m_shot_log.clear();
+		m_979_count = 0;
+		m_old_979_count = 0;
+		m_body = 0.f;
+		m_old_body = 0.f;
+		m_max_feet_yaw = 0.f;
+		m_min_feet_yaw = 0.f;
+		m_updates_post_lby = 0;
+		m_lby_timer = 0.f;
+		m_detected_desync = false;
 
 		reset_knife();
 
@@ -255,7 +265,7 @@ public:
 	};
 
 	// reference dont work properly with our threading? This isnt what was causing issues anyways tho.
-	void ScanPoint( AimPoint_t* point, float damage, vec3_t& shootpos, LagRecord* record, int* result ); 
+	void ScanPoint( AimPoint_t* point, float damage, vec3_t& shootpos, LagRecord* record );
 
 	int AimAtRecord( LagRecord* record, vec3_t& aim_pos, int& hitbox, float& damage, float& chance, float& fake_amount, bool skip_edges = false );
 	bool CanEarlyStop( LagRecord*& out_record, float& damage, float& fake_amount );

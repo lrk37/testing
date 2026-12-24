@@ -198,90 +198,11 @@ void __fastcall CL_SendMove(void* ecx, void* edx)
 
 void __stdcall CL_Move(float accumulated_extra_samples, bool bFinalTick)
 {
-	//if ( !g_ctx.m_processing )
-	//{
-	//	g_tickbase.m_last_shift_time = g_csgo.m_globals->m_curtime;
-	//	oCLMove( accumulated_extra_samples, bFinalTick );
-	//	return;
-	//}
-	//
-	//bool& on_key = g_Variables.m_bools[ "tickbase_charge_on_key" ];
-	//bool key_held = g_Variables.get_keystate( g_Variables.m_binds[ "tickbase_charge_key" ] );
-	//
-	//// local data wont be up to date here
-	//// but if we did this in prediction we would be doing it after cl_move anyways.
-	//bool dt_enabled = g_csgo.m_globals->m_curtime - g_tickbase.m_last_shift_time > 0.5f
-	//	&& ( ( g_Variables.m_bools[ "tickbase_charge_stand" ] && g_ctx.m_local->m_vecVelocity().length_2d() <= 0.1f && !g_ctx.m_pressing_move )
-	//		|| ( on_key && key_held ) );
-	//
-	//if ( !dt_enabled && g_tickbase.m_extra_process_ticks <= 0 )
-	//{
-	//	oCLMove( accumulated_extra_samples, bFinalTick );
-	//	return;
-	//}
-	//
-	//const int charge_limit = g_Variables.m_ints[ "tickbase_charge_limit" ];
-	//bool charge = dt_enabled && g_tickbase.m_extra_process_ticks < charge_limit;
-	//
-	//// let our current fakelag cycle out before we charge our dt.
-	//if ( charge && g_tickbase.m_extra_process_ticks <= 0 && g_csgo.m_cl->m_choked_commands > 0 )
-	//{
-	//	oCLMove( accumulated_extra_samples, bFinalTick );
-	//	return;
-	//}
-	//
-	//if ( charge )
-	//{
-	//	++g_tickbase.m_extra_process_ticks;
-	//	return;
-	//}
-	//else if ( on_key && !key_held )
-	//{
-	//	g_tickbase.m_shift_ticks = g_tickbase.m_extra_process_ticks;
-	//}
-	//
-	//// im not sure that this command will have actually be accessible yet
-	//// since it hasnt gone through createmove at this point in time
-	//// so just access the old one and manually increment the cmd number.
-	////int nextcommandnr = g_csgo.m_cl->m_last_outgoing_command + g_csgo.m_cl->m_choked_commands/* + 1*/;
-	////CUserCmd* cmd = g_csgo.m_input->GetUserCmd( nextcommandnr );
-	//
-	//if ( bFinalTick )
-	//{
-	//
-	//}
-
 	g_ctx.ReducePing(bFinalTick);
 
 	g_ctx.m_last_sequence = g_csgo.m_cl->m_last_outgoing_command + g_csgo.m_cl->m_choked_commands + 1;
 
 	g_hooks.original_cl_move(accumulated_extra_samples, bFinalTick);
-
-	// crash when you tab out and tab back in LMFAO idk, prob something to do with __vectorcall instead of using proper asm 1337 method
-	//accumulated_extra_samples = 0.f;
-
-	//if ( bFinalTick && g_tickbase.m_shift_ticks > 0 )
-	//{
-	//	// clamp our goal shift ticks to what we actually have allocated on the server.
-	//	g_tickbase.m_shift_ticks = std::min( g_tickbase.m_extra_process_ticks, g_tickbase.m_shift_ticks );
-	//
-	//	int low, high, ideal;
-	//	g_tickbase.GetHighLowTickbase( &low, &high, &ideal );
-	//	g_tickbase.AddTickShift( g_csgo.m_cl->m_last_outgoing_command + g_csgo.m_cl->m_choked_commands + 1, low, high, ideal, g_tickbase.m_shift_ticks );
-	//
-	//	g_tickbase.m_shifting = true;
-	//
-	//	while ( g_tickbase.m_shift_ticks > 0 )
-	//	{
-	//		oCLMove(/* accumulated_extra_samples*/0.f, bFinalTick); // create an extra movement command (will call CreateMove)
-	//		--g_tickbase.m_shift_ticks;
-	//		--g_tickbase.m_extra_process_ticks;
-	//	}
-	//
-	//	g_tickbase.m_last_shift_time = g_csgo.m_globals->m_curtime;
-	//}
-	//
-	//g_tickbase.m_shifting = false;
 }
 
 __declspec(naked) void Hooks::cl_move_naked()
@@ -311,24 +232,6 @@ void Hooks::original_cl_move(float accumulated_extra_sample, bool final_tick)
 		mov eax, [oCL_Move]
 		call eax
 	}
-}
-
-void __fastcall PhysicsSimulate(Player* player, void* edx)
-{
-	if (g_ctx.m_processing)
-	{
-		int nSimulationTick = *(int*)(uintptr_t(player) + 0x2AC);
-		if (nSimulationTick != g_csgo.m_globals->m_tick_count)
-		{
-			auto cmd_ctx = (C_CommandContext*)(uintptr_t(player) + 0x34D0);
-			if (cmd_ctx)
-			{
-				g_tickbase.UpdateTickbase(cmd_ctx->command_number);
-			}
-		}
-	}
-
-	oPhysicsSimulate(player);
 }
 
 typedef bool(__fastcall* fnSendWeaponAnim)(Weapon*, void*, unsigned int);

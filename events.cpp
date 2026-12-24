@@ -131,9 +131,15 @@ void events::weapon_fire( IGameEvent* evt )
 
 	if ( index == g_ctx.m_local->index() )
 	{
-		g_shots.m_real_shots.push_front( g_shots.m_unapproved_shots.front() );
-		g_shots.m_unapproved_shots.clear();
-		//g_ctx.print("shot fired\n");
+		// move every bullet of this shot, shotguns and multi bullet weapons have more than one.
+		while ( !g_shots.m_unapproved_shots.empty() )
+		{
+			g_shots.m_real_shots.push_front( g_shots.m_unapproved_shots.front() );
+			g_shots.m_unapproved_shots.pop_front();
+		}
+
+		while ( g_shots.m_real_shots.size() > 64 )
+			g_shots.m_real_shots.pop_back();
 	}
 }
 

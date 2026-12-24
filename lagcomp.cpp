@@ -467,11 +467,8 @@ LagCompensation::LagCompData_t LagCompensation::GetLagcompData( AimPlayer* data 
 
 bool LagCompensation::valid_interp( AimPlayer* data, LagRecord* record, bool allow_interp )
 {
-	//float shift_time = game::TICKS_TO_TIME( g_tickbase.m_pre_shift_ticks );
-	//float curtime = g_csgo.m_globals->m_curtime - shift_time;
-
 	// we are gonna call from visuals so yeh
-	float curtime = game::TICKS_TO_TIME( g_ctx.m_local->m_nTickBase() - g_tickbase.m_pre_shift_ticks );
+	float curtime = game::TICKS_TO_TIME( g_ctx.m_local->m_nTickBase() );
 
 	// deadtime.
 	if ( record->m_sim_time < floorf( curtime - g_csgo.sv_maxunlag->GetFloat() ) )
@@ -514,7 +511,7 @@ bool LagCompensation::valid_interp( AimPlayer* data, LagRecord* record, bool all
 		// find the next record.
 		for ( int i = data->m_records.size() - 1; i >= 0; i-- )
 		{
-			// sim time will break here with tickbase manipulation, use stored server tick instead.
+			// use the stored server tick, it is safer than sim time.
 			next = data->m_records[ i ].get();
 			if ( next->m_tick > record->m_tick )
 				break;

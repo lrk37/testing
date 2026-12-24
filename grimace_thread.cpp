@@ -74,7 +74,9 @@ void GrimaceThread::init()
 	// but AllocateThreadID checks if its already allocated, so it wont matter.
 	allocate_thread_id();
 
-	unsigned int max_threads = std::clamp( std::min( static_cast<unsigned int>( std::floor( 0.5f * std::thread::hardware_concurrency() ) ) - 2u, get_free_tls_slots() ), 2u, 4u );
+	// clamp before the subtraction so low core count cpus do not underflow.
+	unsigned int target_threads = std::max( 2u, static_cast<unsigned int>( std::thread::hardware_concurrency() / 2u ) - 2u );
+	unsigned int max_threads = std::clamp( std::min( target_threads, get_free_tls_slots() ), 2u, 4u );
 
 #ifdef _DEBUG
 	g_notify.add( std::to_string( max_threads ) + " threads initialized\n" );

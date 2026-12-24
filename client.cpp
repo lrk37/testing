@@ -460,7 +460,7 @@ void Client::StartMove( CUserCmd* cmd )
 
 	m_hide_angle = 0;
 
-	m_max_lag = g_csgo.sv_maxusrcmdprocessticks->GetInt() - g_tickbase.m_extra_process_ticks - 1;
+	m_max_lag = g_csgo.sv_maxusrcmdprocessticks->GetInt() - 1;
 
 	m_lag = g_csgo.m_cl->m_choked_commands;
 	m_lerp = game::GetClientInterpAmount();
@@ -650,22 +650,17 @@ void Client::DoMove()
 			m_cmd->m_buttons |= IN_USE;
 	}
 
-	g_tickbase.UpdateTicks();
-
 	// i dont really think doing this before we repredict for autostop is going to make a difference
 	// we aint autostopin with nades lol.
 	g_grenades.think();
 
 	g_resolver.process_override();
 
-	if ( !g_tickbase.m_shifting )
-	{
-		// we want to push from SendPacket too.
-		g_aimbot.m_debug_overlay.clear();
+	// we want to push from SendPacket too.
+	g_aimbot.m_debug_overlay.clear();
 
-		g_hvh.SendPacket();
-		g_aimbot.think();
-	}
+	g_hvh.SendPacket();
+	g_aimbot.think();
 
 	if ( ( g_ctx.m_cmd->m_buttons & IN_ATTACK ) || ( g_ctx.m_weapon_id == REVOLVER && g_ctx.m_cmd->m_buttons & IN_ATTACK2 ) )
 	{
@@ -900,17 +895,6 @@ void Client::OnTick( CUserCmd* cmd )
 	if ( !m_processing )
 		return;
 
-	if ( g_tickbase.m_shifting )
-	{
-		*m_packet = g_tickbase.m_shift_ticks == 1; // only send on the last shifted.
-		cmd->m_buttons &= ~( IN_ATTACK | IN_ATTACK2 ); // prevent shooting mid-shift, will also give autofire for pistols when you DT.
-		//g_ctx.print("shiftin\n");
-	}
-	else
-	{
-		//g_ctx.print("not shiftin\n");
-	}
-
 	// save the original state of players.
 	BackupPlayers( false );
 
@@ -928,9 +912,6 @@ void Client::OnTick( CUserCmd* cmd )
 	// and prediction seed/player.
 	g_inputpred.restore();
 	g_inputpred.SetDatamap( g_inputpred.cm_start );
-
-	// Retard.
-	g_tickbase.FinishShift();
 }
 
 void Client::UpdateAnimstate( CUserCmd* cmd, ang_t view_angles, int viewmodel_act, bool jumping, bool apply_data )
@@ -977,7 +958,6 @@ void Client::print( Color text_color, const std::string text, ... )
 {
 	va_list     list;
 	int         size;
-	std::string buf;
 
 	if ( text.empty() )
 		return;
@@ -985,24 +965,48 @@ void Client::print( Color text_color, const std::string text, ... )
 	va_start( list, text );
 
 	// count needed size.
-	size = std::vsnprintf( 0, 0, text.c_str(), list );
-
-	// allocate.
-	buf.resize( size );
-
-	// print to buffer.
-	std::vsnprintf( buf.data(), size + 1, text.c_str(), list );
+	size = std::vsnprintf( nullptr, 0, text.c_str(), list );
 
 	va_end( list );
 
-	// print to console.
+	if ( size <= 0 )
+		return;
+
+	// allocate with space for the null terminator.
+	std::string buf( size, '\0' );
+
+	va_start( list, text );
+	std::vsnprintf( buf.data(), size + 1, text.c_str(), list );
+	va_end( list );
+
+	// print to console, never pass the text as the format string.
 	g_csgo.m_cvar->ConsoleColorPrintf( g_Variables.m_colors[ "menu_accent_color" ], XOR( "[Grimace] " ) );
-	g_csgo.m_cvar->ConsoleColorPrintf( text_color, buf.c_str() );
+	g_csgo.m_cvar->ConsoleColorPrintf( text_color, "%s", buf.c_str() );
 }
 
 void Client::print( const std::string text, ... )
 {
-	print(colors::white, text);
+	va_list     list;
+	int         size;
+
+	if ( text.empty() )
+		return;
+
+	va_start( list, text );
+	size = std::vsnprintf( nullptr, 0, text.c_str(), list );
+	va_end( list );
+
+	if ( size <= 0 )
+		return;
+
+	std::string buf( size, '\0' );
+
+	va_start( list, text );
+	std::vsnprintf( buf.data(), size + 1, text.c_str(), list );
+	va_end( list );
+
+	g_csgo.m_cvar->ConsoleColorPrintf( g_Variables.m_colors[ "menu_accent_color" ], XOR( "[Grimace] " ) );
+	g_csgo.m_cvar->ConsoleColorPrintf( colors::white, "%s", buf.c_str() );
 }
 
 void Client::QuickSwitch( CUserCmd* cmd )

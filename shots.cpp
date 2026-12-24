@@ -11,16 +11,16 @@ void Shots::Process()
 	{
 		ImpactRecord* cur = &( *it );
 
-		if ( !cur->m_shot || !cur->m_shot->m_record )
+		if ( !cur->m_shot.m_record )
 			continue;
 
 		// make sure the target is still the same valid player.
-		const int target_index = cur->m_shot->m_target_index;
+		const int target_index = cur->m_shot.m_target_index;
 		if ( target_index < 1 || target_index > 64 )
 			continue;
 
 		Player* target = g_csgo.m_entlist->GetClientEntity< Player* >( target_index );
-		if ( !target || target != cur->m_shot->m_target )
+		if ( !target || target != cur->m_shot.m_target )
 			continue;
 
 		AimPlayer* aimplayer = &g_aimbot.m_players[ target_index - 1 ];
@@ -39,11 +39,11 @@ void Shots::Process()
 		BackupRecord backup;
 		backup.store( target );
 
-		cur->m_shot->m_record->cache();
+		cur->m_shot.m_record->cache();
 
-		auto start = cur->m_shot->m_pos;
+		auto start = cur->m_shot.m_pos;
 		auto dir = ( cur->m_pos - start ).normalized();
-		auto end = start + ( dir * cur->m_shot->m_weapon_dist );
+		auto end = start + ( dir * cur->m_shot.m_weapon_dist );
 
 		CGameTrace trace;
 		g_csgo.m_engine_trace->ClipRayToEntity( Ray( start, end ), MASK_SHOT, target, &trace );
@@ -52,21 +52,21 @@ void Shots::Process()
 
 		if ( trace.m_entity != target )
 		{
-			g_notify.add( g_ctx.m_last_prediction_error_time > cur->m_shot->m_time ? XOR( "Missed shot due to prediction error\n" ) : XOR( "Missed shot due to spread\n" ) );
+			g_notify.add( g_ctx.m_last_prediction_error_time > cur->m_shot.m_time ? XOR( "Missed shot due to prediction error\n" ) : XOR( "Missed shot due to spread\n" ) );
 		}
 		else if ( trace.m_entity == target )
 		{
-			if ( cur->m_shot->m_record->m_mode == Resolver::Modes::RESOLVE_MOVE )
+			if ( cur->m_shot.m_record->m_mode == Resolver::Modes::RESOLVE_MOVE )
 			{
 				g_notify.add( XOR( "Missed shot due to animations\n" ) );
 			}
-			else if ( cur->m_shot->m_record->m_mode == Resolver::Modes::RESOLVE_NONE )
+			else if ( cur->m_shot.m_record->m_mode == Resolver::Modes::RESOLVE_NONE )
 			{
 				g_notify.add( XOR( "Missed shot due to ?\n" ) );
 			}
 			else
 			{
-				if ( cur->m_shot->m_record->m_broke_lc )
+				if ( cur->m_shot.m_record->m_broke_lc )
 				{
 					auto& records = g_aimbot.m_players[ target_index - 1 ].m_records;
 					if ( records.empty() || !records[ 0 ] )
@@ -77,9 +77,9 @@ void Shots::Process()
 					// dont need to store a backup record here since we restore the og after anyways.
 					front->cache();
 
-					auto start = cur->m_shot->m_pos;
+					auto start = cur->m_shot.m_pos;
 					auto dir = ( cur->m_pos - start ).normalized();
-					auto end = start + ( dir * cur->m_shot->m_weapon_dist );
+					auto end = start + ( dir * cur->m_shot.m_weapon_dist );
 
 					CGameTrace tr2;
 					g_csgo.m_engine_trace->ClipRayToEntity( Ray( start, end ), MASK_SHOT, target, &tr2 );
@@ -88,7 +88,7 @@ void Shots::Process()
 
 					if ( !tr2.m_entity || !tr2.m_entity->IsPlayer() || tr2.m_entity != target )
 					{
-						g_notify.add( cur->m_shot->m_record->m_extrapolated ? XOR( "Missed shot due to extrapolation\n" ) : XOR( "Missed shot due to latency\n" ) );
+						g_notify.add( cur->m_shot.m_record->m_extrapolated ? XOR( "Missed shot due to extrapolation\n" ) : XOR( "Missed shot due to latency\n" ) );
 					}
 					else
 					{
@@ -97,7 +97,7 @@ void Shots::Process()
 				}
 				else
 				{
-					if ( cur->m_shot->m_record->m_mode == Resolver::Modes::RESOLVE_UPDATE )
+					if ( cur->m_shot.m_record->m_mode == Resolver::Modes::RESOLVE_UPDATE )
 					{
 						// ts (this) aint animations 
 						g_notify.add( XOR( "Missed shot due to lby prediction\n" ) );
@@ -151,6 +151,9 @@ void Shots::OnShotFire( Player* target, float damage, int bullets, std::shared_p
 
 		m_unapproved_shots.push_front( shot );
 	}
+
+	while ( m_unapproved_shots.size() > 32 )
+		m_unapproved_shots.pop_back();
 }
 
 void Shots::OnImpact( IGameEvent* evt )
@@ -229,7 +232,7 @@ void Shots::OnImpact( IGameEvent* evt )
 			ent->GetEyePos( &eye_pos );
 			if ( ent == g_ctx.m_local )
 			{
-				if ( !m_vis_impacts.empty() && m_vis_impacts.back().m_tickbase == float( g_csgo.m_globals->m_curtime ) && m_vis_impacts.back().m_ent_index == attacker )  // if the currently back one has the same time and is us
+				if ( !m_vis_impacts.empty() && m_vis_impacts.back().m_tickbase == int( g_csgo.m_globals->m_curtime ) && m_vis_impacts.back().m_ent_index == attacker )  // if the currently back one has the same time and is us
 					eye_pos = m_vis_impacts.back().m_shoot_pos;
 
 				m_vis_impacts.push_back( { pos, eye_pos, int(g_csgo.m_globals->m_curtime), beam_color, attacker });
@@ -261,11 +264,13 @@ void Shots::OnImpact( IGameEvent* evt )
 	match.delta = std::numeric_limits< float >::max();
 	match.shot = nullptr;
 
-	for ( int i = 0; i < m_real_shots.size(); i++ )
+	for ( auto it = m_real_shots.begin(); it != m_real_shots.end(); )
 	{
-		auto& s = m_real_shots[ i ];
+		auto& s = *it;
+
 		if ( s.m_matched )
 		{
+			it = m_real_shots.erase( it );
 			continue;
 		}
 
@@ -274,15 +279,17 @@ void Shots::OnImpact( IGameEvent* evt )
 
 		if ( delta > 0.99f )
 		{
-			m_real_shots.erase( m_real_shots.begin() + i );
+			it = m_real_shots.erase( it );
 			continue;
 		}
 
 		if ( delta < match.delta )
 		{
 			match.delta = delta;
-			match.shot = &s;
+			match.shot = &*it;
 		}
+
+		++it;
 	}
 
 	ShotRecord* shot = match.shot;
@@ -292,7 +299,7 @@ void Shots::OnImpact( IGameEvent* evt )
 	shot->m_matched = true;
 
 	ImpactRecord impact;
-	impact.m_shot = shot;
+	impact.m_shot = *shot;
 	impact.m_tick = g_csgo.m_cl->m_client_tick;
 	impact.m_pos = pos;
 
@@ -302,11 +309,22 @@ void Shots::OnImpact( IGameEvent* evt )
 	{
 		if ( m_vis_impacts.back().m_ent_index == attacker )
 			m_vis_impacts.back().m_shoot_pos = g_netdata.GetShootPos( shot->m_command_number );
+	}
 
+	// the matched shot was copied into the impact, remove all matched shots from the list.
+	for ( auto it = m_real_shots.begin(); it != m_real_shots.end(); )
+	{
+		if ( it->m_matched )
+			it = m_real_shots.erase( it );
+		else
+			++it;
 	}
 
 	while ( m_impacts.size() > 128 )
 		m_impacts.pop_back();
+
+	while ( m_real_shots.size() > 64 )
+		m_real_shots.pop_back();
 }
 
 void Shots::OnHurt( IGameEvent* evt )
@@ -390,13 +408,14 @@ void Shots::OnHurt( IGameEvent* evt )
 
 	for ( auto& i : m_impacts )
 	{
-		if ( !i.m_shot )
+		if ( i.m_hit )
 			continue;
 
-		if ( i.m_tick != g_csgo.m_cl->m_client_tick )
+		if ( i.m_shot.m_target != target )
 			continue;
 
-		if ( i.m_shot->m_target != target )
+		// the hurt event can arrive on a different tick than the impact event.
+		if ( std::abs( i.m_tick - g_csgo.m_cl->m_client_tick ) > 16 )
 			continue;
 
 		impact = &i;
@@ -406,9 +425,9 @@ void Shots::OnHurt( IGameEvent* evt )
 	if ( !impact )
 		return;
 
-	/*if ( group == HITGROUP_HEAD && impact->m_shot->m_record->m_mode == Resolver::Modes::RESOLVE_UPDATE )
+	/*if ( group == HITGROUP_HEAD && impact->m_shot.m_record->m_mode == Resolver::Modes::RESOLVE_UPDATE )
 	{
-		g_notify.add( tfm::format( XOR( "Hit lby predicted shot [%s, %i, %s]\n" ), name, impact->m_shot->m_record->m_lby_pred_offset, impact->m_shot->m_record->m_ignored_lby_pred_offset ) );
+		g_notify.add( tfm::format( XOR( "Hit lby predicted shot [%s, %i, %s]\n" ), name, impact->m_shot.m_record->m_lby_pred_offset, impact->m_shot.m_record->m_ignored_lby_pred_offset ) );
 	}*/
 
 	impact->m_ACTUALLY_HITGROUP_TAPPER = group;
@@ -416,7 +435,7 @@ void Shots::OnHurt( IGameEvent* evt )
 	float best_dist = std::numeric_limits<float>::max();
 	vec3_t best_pos = {};
 
-	LagRecord* shot_rec = impact->m_shot->m_record.get();
+	LagRecord* shot_rec = impact->m_shot.m_record.get();
 	if ( shot_rec )
 	{
 		for ( auto& i : m_pre_hitmarker_impacts )

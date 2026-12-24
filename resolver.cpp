@@ -414,13 +414,13 @@ std::pair<float, bool>  Resolver::FreestandYaw( AimPlayer* data, Player* from_pl
 
 void AimPlayer::OnImpact( ImpactRecord* impact )
 {
-	int target_hitbox = impact->m_shot->m_hitbox;
+	int target_hitbox = impact->m_shot.m_hitbox;
 	int actual_hitgroup = impact->m_ACTUALLY_HITGROUP_TAPPER;
 	
 	if ( target_hitbox != HITBOX_HEAD )
 		return;
 	
-	LagRecord* shot_record = impact->m_shot->m_record.get();
+	LagRecord* shot_record = impact->m_shot.m_record.get();
 	
 	if ( !shot_record 
 		|| !( shot_record->m_flags & FL_ONGROUND ) 
@@ -501,9 +501,9 @@ void AimPlayer::OnImpact( ImpactRecord* impact )
 	// the resolved yaw we shot at, every test offsets from this base.
 	const float base_eye_yaw = record->m_eye_angles.y;
 
-	auto trace_start = impact->m_shot->m_pos;
+	auto trace_start = impact->m_shot.m_pos;
 	auto shot_dir = ( impact->m_pos - trace_start ).normalized();
-	auto trace_end = trace_start + ( shot_dir * impact->m_shot->m_weapon_dist );
+	auto trace_end = trace_start + ( shot_dir * impact->m_shot.m_weapon_dist );
 
 	if ( !impact->m_hit )
 	{
@@ -575,8 +575,12 @@ void AimPlayer::OnImpact( ImpactRecord* impact )
 			log.m_deltas[ FREESTAND_EYE ] = math::NormalizedAngle( record->m_freestand_angle - record->m_eye_angles.y );
 
 			m_shot_log.emplace_back( log );
+			if ( m_shot_log.size() > 128 )
+				m_shot_log.erase( m_shot_log.begin() );
 
 			m_blacklisted_angles.emplace_back( record->m_eye_angles.y );
+			if ( m_blacklisted_angles.size() > 256 )
+				m_blacklisted_angles.erase( m_blacklisted_angles.begin() );
 		}
 	}
 	else
@@ -631,6 +635,8 @@ void AimPlayer::OnImpact( ImpactRecord* impact )
 					log.m_deltas[ FREESTAND_EYE ] = math::NormalizedAngle( record->m_freestand_angle - record->m_eye_angles.y );
 
 					m_shot_log.emplace_back( log );
+			if ( m_shot_log.size() > 128 )
+				m_shot_log.erase( m_shot_log.begin() );
 				}
 			}
 		}

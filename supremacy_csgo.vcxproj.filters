@@ -103,9 +103,6 @@
     <Filter Include="math">
       <UniqueIdentifier>{4691d3dd-9f04-4513-acf2-e9b45ee0ca45}</UniqueIdentifier>
     </Filter>
-    <Filter Include="features\rage\tickbase">
-      <UniqueIdentifier>{753f6c5b-02ff-4fc6-bd37-87f353dd9fa4}</UniqueIdentifier>
-    </Filter>
     <Filter Include="features\misc\pred">
       <UniqueIdentifier>{a733a3ab-0289-4e38-8386-5553905b6778}</UniqueIdentifier>
     </Filter>
@@ -648,9 +645,6 @@
     <ClInclude Include="math.h">
       <Filter>math</Filter>
     </ClInclude>
-    <ClInclude Include="tickbase.h">
-      <Filter>features\rage\tickbase</Filter>
-    </ClInclude>
     <ClInclude Include="pred.h">
       <Filter>features\misc\pred</Filter>
     </ClInclude>
@@ -881,9 +875,6 @@
     <ClCompile Include="entry.cpp" />
     <ClCompile Include="math.cpp">
       <Filter>math</Filter>
-    </ClCompile>
-    <ClCompile Include="tickbase.cpp">
-      <Filter>features\rage\tickbase</Filter>
     </ClCompile>
     <ClCompile Include="pred.cpp">
       <Filter>features\misc\pred</Filter>

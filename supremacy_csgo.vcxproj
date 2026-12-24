@@ -391,7 +391,6 @@
     <ClInclude Include="studiorender.h" />
     <ClInclude Include="surface.h" />
     <ClInclude Include="syscall.h" />
-    <ClInclude Include="tickbase.h" />
     <ClInclude Include="tinyformat.h" />
     <ClInclude Include="trace.h" />
     <ClInclude Include="unique_vector.h" />
@@ -458,7 +457,6 @@
     <ClCompile Include="pred.cpp" />
     <ClCompile Include="netchannel.cpp" />
     <ClCompile Include="render.cpp" />
-    <ClCompile Include="tickbase.cpp" />
     <ClCompile Include="variables.cpp" />
     <ClCompile Include="viewrender.cpp" />
     <ClCompile Include="resolver.cpp" />

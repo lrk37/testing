@@ -48,7 +48,8 @@ public:
 	__forceinline ImpactRecord() : m_shot{}, m_pos{}, m_tick{}, m_hit{}, m_ACTUALLY_HITGROUP_TAPPER{} { }
 
 public:
-	ShotRecord* m_shot;
+	// copy of the matched shot, the shot list itself can be cleaned up at any time.
+	ShotRecord  m_shot;
 	int         m_tick;
 	vec3_t      m_pos;
 	bool m_hit;

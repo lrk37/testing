@@ -3,9 +3,6 @@
 //using CLMove_t = void( __vectorcall* )( float, bool );
 //inline CLMove_t oCLMove;
 
-using PhysicsSimulate_t = void( __thiscall* )( void* );
-inline PhysicsSimulate_t oPhysicsSimulate;
-
 using GetExposureRange_t = void( __fastcall* )( float*, float* );
 inline GetExposureRange_t oGetExposureRange;
 

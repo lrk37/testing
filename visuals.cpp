@@ -99,17 +99,17 @@ void Visuals::ModulateWorld()
 	float destiny = g_Variables.m_floats["fog_density"] / 100.f;
 
 	static const auto fog_enable = g_csgo.m_cvar->FindVar(HASH("fog_enable"));
-	fog_enable->SetValue(1); //Включает туман на карте если он выключен по дефолту
+	fog_enable->SetValue(1); //пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ пїЅпїЅ пїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅ пїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅ
 	static const auto fog_override = g_csgo.m_cvar->FindVar(HASH("fog_override"));
-	fog_override->SetValue(g_Variables.m_bools["fog_modulation"]); // Разрешает кастомизацию тумана
+	fog_override->SetValue(g_Variables.m_bools["fog_modulation"]); // пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ
 	static const auto fog_color = g_csgo.m_cvar->FindVar(HASH("fog_color"));
-	fog_color->SetValue(std::string(std::to_string(g_Variables.m_colors["fog_color"].r()) + " " + std::to_string(g_Variables.m_colors["fog_color"].g()) + " " + std::to_string(g_Variables.m_colors["fog_color"].b())).c_str()); //Цвет тумана rgb
+	fog_color->SetValue(std::string(std::to_string(g_Variables.m_colors["fog_color"].r()) + " " + std::to_string(g_Variables.m_colors["fog_color"].g()) + " " + std::to_string(g_Variables.m_colors["fog_color"].b())).c_str()); //пїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ rgb
 	static const auto fog_start = g_csgo.m_cvar->FindVar(HASH("fog_start"));
-	fog_start->SetValue(g_Variables.m_floats["fog_start"]); // Дистанция с которой туман появляется
+	fog_start->SetValue(g_Variables.m_floats["fog_start"]); // пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ
 	static const auto fog_end = g_csgo.m_cvar->FindVar(HASH("fog_end"));
-	fog_end->SetValue(g_Variables.m_floats["fog_end"]); // Дистанция с которой туман пропадает
+	fog_end->SetValue(g_Variables.m_floats["fog_end"]); // пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ
 	static const auto fog_destiny = g_csgo.m_cvar->FindVar(HASH("fog_maxdensity")); // The Fog Destiny Guides Us Through The Path of FOgs Destiny When we Desntity Density Destiny of Awesome.
-	fog_destiny->SetValue(destiny); //Максимальная насыщенность тумана(0-1)
+	fog_destiny->SetValue(destiny); //пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ(0-1)
 
 	g_ctx.m_change_world = false;
 }
@@ -459,7 +459,7 @@ void Visuals::SpreadCrosshair()
 		return;
 
 	// do not do this on: bomb, knife and nades.
-	int type = weapon->m_iItemDefinitionIndex();
+	int type = data->m_weapon_type;
 	if ( type == WEAPONTYPE_KNIFE || type == WEAPONTYPE_C4 || type == WEAPONTYPE_GRENADE )
 		return;
 

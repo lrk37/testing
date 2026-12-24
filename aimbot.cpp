@@ -589,12 +589,6 @@ void Aimbot::think()
 	if ( !g_ctx.m_weapon_fire )
 		return;
 
-	if ( g_ctx.m_max_lag > 1 && g_ctx.m_weapon_fire && !g_ctx.m_lag )
-	{
-		*g_ctx.m_packet = false;
-		return;
-	}
-
 	// Sickcvnt rapid fire.
 	if ( TryOldCmd() )
 		return;
@@ -617,7 +611,7 @@ void Aimbot::think()
 
 		AimPoint_t point{};
 		point.m_pos = m_aim;
-		m_aimplayer->ScanPoint( &point, m_damage, g_ctx.m_shoot_pos, m_record, nullptr );
+		m_aimplayer->ScanPoint( &point, m_damage, g_ctx.m_shoot_pos, m_record );
 
 		m_stop_inaccuracy = scan_inaccuracy;
 
@@ -983,7 +977,7 @@ void Aimbot::OnInject()
 	}
 }
 
-void AimPlayer::ScanPoint( AimPoint_t* point, float damage, vec3_t& shootpos, LagRecord* record, int* result )
+void AimPlayer::ScanPoint( AimPoint_t* point, float damage, vec3_t& shootpos, LagRecord* record )
 {
 	point->m_damage = g_autowall.run( g_ctx.m_local, shootpos, point->m_pos );
 
@@ -1050,16 +1044,6 @@ void AimPlayer::ScanPoint( AimPoint_t* point, float damage, vec3_t& shootpos, La
 	}
 
 	point->m_hitchance = static_cast<float>( hits ) / fmaxseeds;
-
-	if ( result )
-	{
-		g_threading.m_mutex.lock();
-		if ( *result == 0 )
-		{
-			*result = ( point->m_hitchance < g_aimbot.m_settings.hitchance * 0.0005 ) ? HITCHANCE_TOO_LOW : PASSED;
-		}
-		g_threading.m_mutex.unlock();
-	}
 }
 
 int AimPlayer::AimAtRecord( LagRecord* record, vec3_t& aim_pos, int& hitbox, float& damage, float& chance, float& fake_amount, bool skip_edges )
@@ -1071,15 +1055,13 @@ int AimPlayer::AimAtRecord( LagRecord* record, vec3_t& aim_pos, int& hitbox, flo
 	{
 		record->cache();
 
-		int scan_result = 0;
-
 		// NOTE: engine traces and autowall are not thread-safe, so we scan on the main thread.
 		for ( auto& p : g_aimbot.m_aim_points )
 		{
 			if ( p.m_edge_point == skip_edges )
 				continue;
 
-			ScanPoint( &p, dmg, g_ctx.m_shoot_pos, record, &scan_result );
+			ScanPoint( &p, dmg, g_ctx.m_shoot_pos, record );
 		}
 
 		if ( !skip_edges )
@@ -1089,7 +1071,7 @@ int AimPlayer::AimAtRecord( LagRecord* record, vec3_t& aim_pos, int& hitbox, flo
 				if ( p.m_edge_point )
 					continue;
 
-				ScanPoint( &p, dmg, g_ctx.m_shoot_pos, record, nullptr );
+				ScanPoint( &p, dmg, g_ctx.m_shoot_pos, record );
 			}
 		}
 
@@ -1136,6 +1118,9 @@ int AimPlayer::AimAtRecord( LagRecord* record, vec3_t& aim_pos, int& hitbox, flo
 			fake_amount = best_point.first->m_fake_amt;
 			return PASSED;
 		}
+
+		// there were aim points but none reached the configured hitchance.
+		return HITCHANCE_TOO_LOW;
 	}
 
 	return 0;
@@ -1200,7 +1185,7 @@ bool AimPlayer::CanEarlyStop( LagRecord*& out_record, float& damage, float& fake
 	{
 		point = extremes[ i ].first;
 
-		ScanPoint( point, min_damage, g_aimbot.m_early_stop_shootpos, record, nullptr );
+		ScanPoint( point, min_damage, g_aimbot.m_early_stop_shootpos, record );
 
 		if ( point->m_damage > 0.f )
 			break;

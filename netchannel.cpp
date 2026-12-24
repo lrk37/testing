@@ -49,9 +49,6 @@ void Hooks::ProcessPacket( void* packet, bool header )
 }
 
 bool Hooks::SendNetMsg(INetMessage& msg, bool bForceReliable, bool bVoice) {
-	if (msg.GetType() == 14) // Return and don't send messsage if its FileCRCCheck
-		return false;
-
 	if (msg.GetGroup() == 9) // fix fakelag voice transmit
 		bVoice = true;
 

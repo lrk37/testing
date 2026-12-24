@@ -49,7 +49,7 @@ void AimbotSettings_t::Init()
 	multipoint_head_scale = g_Variables.m_floats[ "multipoint_head_scale" + add ];
 	multipoint_normal_scale = g_Variables.m_floats[ "multipoint_scale" + add ];
 	multipoint_dynamic_scale = g_Variables.m_bools[ "multipoint_dynamic_scale" + add ];
-	hitchance = ( g_ctx.m_buttons & IN_ATTACK ) ? 0.f : g_Variables.m_floats[ "hitchance" + add ];
+	hitchance = g_Variables.m_floats[ "hitchance" + add ];
 
 	prefer_overlap = g_Variables.m_floats[ "prefer_overlap" + add ];
 	prefer_hitchance = g_Variables.m_floats[ "prefer_hitchance" + add ];
@@ -155,6 +155,7 @@ void Aimbot::UpdateEarlyStop()
 	{
 		m_allow_auto_stop = false;
 		m_stop_inaccuracy = g_ctx.m_weapon->GetInaccuracy();
+		m_stop_spread = g_ctx.m_weapon->GetSpread();
 		return;
 	}
 
@@ -176,6 +177,7 @@ void Aimbot::UpdateEarlyStop()
 	m_allow_auto_stop = true;
 
 	m_stop_inaccuracy = g_ctx.m_weapon->GetInaccuracy();
+	m_stop_spread = g_ctx.m_weapon->GetSpread();
 
 	//g_ctx.print( std::to_string( ticks ) + "\n" );
 
@@ -597,10 +599,6 @@ void Aimbot::think()
 	if ( TryOldCmd() )
 		return;
 
-	// we might want to replace this with a real hitchance check if we notice any delayed firing.
-	if ( g_ctx.m_weapon->GetInaccuracy() > m_stop_inaccuracy )
-		return;
-
 	ang_t vis_angle = m_angle;
 
 	m_angle -= g_ctx.m_local->m_aimPunchAngle() * g_csgo.weapon_recoil_scale->GetFloat();
@@ -609,6 +607,24 @@ void Aimbot::think()
 	{
 		
 		return;
+	}
+
+	// the inaccuracy can change between the target scan and the shot.
+	// check the chosen point again with the real inaccuracy so we do not fire a spread miss.
+	{
+		const float scan_inaccuracy = m_stop_inaccuracy;
+		m_stop_inaccuracy = g_ctx.m_weapon->GetInaccuracy();
+
+		AimPoint_t point{};
+		point.m_pos = m_aim;
+		m_aimplayer->ScanPoint( &point, m_damage, g_ctx.m_shoot_pos, m_record, nullptr );
+
+		m_stop_inaccuracy = scan_inaccuracy;
+
+		if ( point.m_hitchance < m_settings.hitchance * 0.01f )
+			return;
+
+		m_hitchance = point.m_hitchance;
 	}
 
 	g_ctx.m_cmd->m_view_angles = m_angle;
@@ -866,28 +882,35 @@ void Aimbot::OnInject()
 
 	struct SeedData
 	{
-		float inaccuracy;  // the random value between 0 and 1
-		float sin_val;     // sin( pi_seed )
-		float cos_val;     // cos( pi_seed )
-		float spread_x;    // computed: cos_val * inaccuracy
-		float spread_y;    // computed: sin_val * inaccuracy
-		float r;           // radial distance (== inaccuracy in this case)
+		float inaccuracy;  // radius of the inaccuracy cone, 0..1
+		float sin_val;     // sin( pi_seed ) of the inaccuracy cone
+		float cos_val;     // cos( pi_seed ) of the inaccuracy cone
+		float spread;      // radius of the spread cone, 0..1
+		float sin_val2;    // sin( pi_seed2 ) of the spread cone
+		float cos_val2;    // cos( pi_seed2 ) of the spread cone
+		float spread_x;    // computed: cos_val * inaccuracy + cos_val2 * spread
+		float spread_y;    // computed: sin_val * inaccuracy + sin_val2 * spread
+		float r;           // worst case radial distance (inaccuracy + spread)
 	};
 
 	std::vector<SeedData> seeds;
 
-	// Generate 256 seeds
+	// Generate 256 seeds, each with an inaccuracy cone and a spread cone value like the game uses.
 	for ( int i = 0; i < 256; i++ )
 	{
 		float inaccuracy = g_csgo.RandomFloat( 0.f, 1.f );
 		float pi_seed = g_csgo.RandomFloat( 0.f, 6.28318531f );
+		float spread = g_csgo.RandomFloat( 0.f, 1.f );
+		float pi_seed2 = g_csgo.RandomFloat( 0.f, 6.28318531f );
 		float sin_val = sin( pi_seed );
 		float cos_val = cos( pi_seed );
-		float spread_x = cos_val * inaccuracy;
-		float spread_y = sin_val * inaccuracy;
-		float r = inaccuracy; // since sqrt(sin^2 + cos^2) == 1
+		float sin_val2 = sin( pi_seed2 );
+		float cos_val2 = cos( pi_seed2 );
+		float spread_x = cos_val * inaccuracy + cos_val2 * spread;
+		float spread_y = sin_val * inaccuracy + sin_val2 * spread;
+		float r = inaccuracy + spread;
 
-		seeds.push_back( { inaccuracy, sin_val, cos_val, spread_x, spread_y, r } );
+		seeds.push_back( { inaccuracy, sin_val, cos_val, spread, sin_val2, cos_val2, spread_x, spread_y, r } );
 	}
 
 	// Sort seeds by radial distance descending (outermost first)
@@ -952,11 +975,10 @@ void Aimbot::OnInject()
 			group.erase( it );
 		}
 
-		// Add the ordered group to precomputed_seeds
-		// (We only need to store the original three values so that the ScanPoint code remains unchanged.)
+		// Add the ordered group to precomputed_seeds.
 		for ( const auto& seed : orderedGroup )
 		{
-			precomputed_seeds.emplace_back( seed.inaccuracy, seed.sin_val, seed.cos_val );
+			precomputed_seeds.push_back( { seed.inaccuracy, seed.sin_val, seed.cos_val, seed.spread, seed.sin_val2, seed.cos_val2 } );
 		}
 	}
 }
@@ -972,6 +994,8 @@ void AimPlayer::ScanPoint( AimPoint_t* point, float damage, vec3_t& shootpos, La
 	constexpr float fmaxseeds = 64.f;
 
 	const float hitchance = g_aimbot.m_settings.hitchance * 0.01f;
+	const float inaccuracy_scale = g_aimbot.m_stop_inaccuracy;
+	const float spread_scale = g_aimbot.m_stop_spread;
 
 	ang_t aim_angle;
 	math::VectorAngles( point->m_pos - shootpos, aim_angle );
@@ -980,19 +1004,18 @@ void AimPlayer::ScanPoint( AimPoint_t* point, float damage, vec3_t& shootpos, La
 	math::AngleVectors( aim_angle, &forward, &right, &up );
 
 	vec3_t total_spread;
-	float inaccuracy, spread_x, spread_y;
-	ang_t spread_angle;
-
 	vec3_t end;
 
 	int hits = 0;
-	int last_miss = 0;
 
 	constexpr float bro = 32.f;
 	constexpr float bro3 = ( bro * 2.f ) + 10.f; // extend it a lil, had issues shooting feet.
 
 	vec3_t max_right = vec3_t( record->m_origin.x, record->m_origin.y, record->m_origin.z + record->m_maxs.z ) + right * bro;
 	vec3_t max_left = vec3_t( record->m_origin.x, record->m_origin.y, record->m_origin.z + record->m_maxs.z ) + -right * bro;
+
+	// no need to trace further than just behind the aim point.
+	const float ray_length = ( point->m_pos - shootpos ).length() + 128.f;
 
 	bool within_bounds = false;
 
@@ -1001,12 +1024,20 @@ void AimPlayer::ScanPoint( AimPoint_t* point, float damage, vec3_t& shootpos, La
 		if ( static_cast<float>( hits + ( max_seeds - i ) ) / fmaxseeds < hitchance )
 			break;
 
-		inaccuracy = std::get<0>( g_aimbot.precomputed_seeds[ i ] ) * g_aimbot.m_stop_inaccuracy;
-		spread_x = std::get<2>( g_aimbot.precomputed_seeds[ i ] ) * inaccuracy;
-		spread_y = std::get<1>( g_aimbot.precomputed_seeds[ i ] ) * inaccuracy;
+		// the seeds are in groups of 4 ordered by radius, take one seed from every group
+		// and cycle through the 4 positions so the sample covers the whole cone.
+		const auto& seed = g_aimbot.precomputed_seeds[ ( i * 4 ) + ( i % 4 ) ];
+
+		const float inaccuracy = seed.m_inaccuracy * inaccuracy_scale;
+		const float spread = seed.m_spread * spread_scale;
+
+		// same cone as the game: the inaccuracy cone plus the per-bullet spread cone.
+		const float spread_x = ( seed.m_cos_inaccuracy * inaccuracy ) + ( seed.m_cos_spread * spread );
+		const float spread_y = ( seed.m_sin_inaccuracy * inaccuracy ) + ( seed.m_sin_spread * spread );
+
 		total_spread = ( forward + right * spread_x + up * spread_y ).normalized();
 
-		end = shootpos + total_spread * g_ctx.m_weapon_info->m_range;
+		end = shootpos + total_spread * ray_length;
 
 		// we iterate inwards, so we dont need to check this if we found a point within bounds.
 		if ( !within_bounds && math::SegmentToSegment( g_ctx.m_shoot_pos, end, max_left, max_right ) >= bro3 )
@@ -1015,19 +1046,7 @@ void AimPlayer::ScanPoint( AimPoint_t* point, float damage, vec3_t& shootpos, La
 		within_bounds = true;
 
 		if ( g_autowall.run( g_ctx.m_local, shootpos, end ) >= damage )
-		{
-			if ( i - last_miss >= 4 )
-			{
-				hits += max_seeds - i;
-				break;
-			}
-			else
-				++hits;
-		}
-		else
-		{
-			last_miss = i;
-		}
+			++hits;
 	}
 
 	point->m_hitchance = static_cast<float>( hits ) / fmaxseeds;

@@ -216,8 +216,9 @@ void Movement::FixMove( CUserCmd* cmd, const ang_t& wish_angles, bool local )
 	float max_back_speed = g_csgo.cl_backspeed->GetFloat();
 	float max_side_speed = g_csgo.cl_sidespeed->GetFloat();
 
-	cmd->m_forward_move = std::clamp(cmd->m_forward_move, -max_back_speed, max_fwd_speed);
-	cmd->m_side_move = std::clamp(cmd->m_forward_move, -max_side_speed, max_side_speed);
+	// keep the rotated move inside the allowed command range.
+	dir.x = std::clamp(dir.x, -max_back_speed, max_fwd_speed);
+	dir.y = std::clamp(dir.y, -max_side_speed, max_side_speed);
 
 	// fix ladder and noclip.
 	if (local && g_ctx.m_local->m_MoveType() == MOVETYPE_LADDER )
@@ -347,28 +348,34 @@ void Movement::NullVelocity( CUserCmd* cmd )
 {
 	vec3_t vel = g_ctx.m_local->m_vecVelocity();
 
-	if ( vel.length() <= 30.f )
+	if ( vel.length_2d() <= 30.f )
 	{
 		cmd->m_forward_move = cmd->m_side_move = 0.f;
 		return;
 	}
 
-	ang_t direction;
-	math::VectorAngles( vel, direction );
-
 	ang_t view_angles;
 	g_csgo.m_engine->GetViewAngles( view_angles );
 
-	direction.y = view_angles.y - direction.y;
+	vec3_t forward, right, up;
+	math::AngleVectors( view_angles, &forward, &right, &up );
 
-	vec3_t forward;
-	math::AngleVectors( direction, &forward );
+	// direction that points opposite to our velocity, in view space.
+	float fmove = -( vel.x * forward.x + vel.y * forward.y );
+	float smove = -( vel.x * right.x + vel.y * right.y );
 
-	const vec3_t negative_forward_direction = forward * -g_csgo.cl_forwardspeed->GetFloat();
-	const vec3_t negative_side_direction = forward * -g_csgo.cl_sidespeed->GetFloat();
+	const float length = std::sqrt( fmove * fmove + smove * smove );
+	if ( length <= 0.001f )
+	{
+		cmd->m_forward_move = cmd->m_side_move = 0.f;
+		return;
+	}
 
-	cmd->m_forward_move = negative_forward_direction.x;
-	cmd->m_side_move = negative_side_direction.y;
+	// scale to the full command speed, the engine clamps it to the max speed.
+	const float scale = g_csgo.cl_forwardspeed->GetFloat() / length;
+
+	cmd->m_forward_move = fmove * scale;
+	cmd->m_side_move = smove * scale;
 }
 
 bool Movement::QuickStop()

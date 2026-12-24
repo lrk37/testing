@@ -369,10 +369,22 @@ public:
 
 	int m_stop_ticks;
 	float m_stop_inaccuracy;
+	float m_stop_spread;
 
 	std::vector<std::string> m_debug_overlay;
 
-	std::vector<std::tuple<float, float, float>> precomputed_seeds;
+	// one precomputed cone sample: radius and angle for the inaccuracy cone and the spread cone.
+	struct Seed_t
+	{
+		float m_inaccuracy;
+		float m_sin_inaccuracy;
+		float m_cos_inaccuracy;
+		float m_spread;
+		float m_sin_spread;
+		float m_cos_spread;
+	};
+
+	std::vector<Seed_t> precomputed_seeds;
 
 public:
 	__forceinline void reset()

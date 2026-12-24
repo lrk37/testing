@@ -79,7 +79,11 @@ public:
 	float  m_body;
 	float  m_duck;
 
+	// networked layers from the server.
 	C_AnimationLayer m_layers[ 13 ];
+	// layers produced by our own animation update, used for bone setup.
+	C_AnimationLayer m_sim_layers[ 13 ];
+	bool             m_has_sim_layers;
 	float            m_poses[ 24 ];
 	CCSGOPlayerAnimState m_old_state;
 
@@ -109,7 +113,13 @@ public:
 public:
 
 	// ctor.
+	__forceinline C_AnimationLayer* bone_layers( )
+	{
+		return m_has_sim_layers ? m_sim_layers : m_layers;
+	}
+
 	__forceinline LagRecord() :
+		m_has_sim_layers{ false },
 		m_setup{ false },
 		m_broke_lc{ false },
 		m_extrapolated{ false },
@@ -155,6 +165,7 @@ public:
 		}
 
 		m_setup = false;
+		m_has_sim_layers = false;
 
 		// player data.
 		m_player = player;
@@ -212,6 +223,7 @@ public:
 		m_lag_time = 0.f;
 		m_lag = 0;
 		m_anim_time = 0;
+		m_has_sim_layers = false;
 
 		for ( int i = 0; i < 13; i++ )
 		{

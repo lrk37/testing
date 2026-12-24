@@ -72,7 +72,7 @@ bool Bones::BuildBones( Player* target, int mask, BoneArray* out, LagRecord* rec
 	target->SetAbsOrigin( record->m_origin );
 	target->SetAbsAngles( record->m_abs_ang );
 	target->SetPoseParameters( record->m_poses );
-	target->SetAnimLayers( record->m_layers );
+	target->SetAnimLayers( record->bone_layers() );
 
 	// force game to call AccumulateLayers - pvs fix.
 	m_running = true;
@@ -192,7 +192,7 @@ bool Bones::update_interp( LagRecord* record )
 	record->m_player->SetAbsOrigin( record->m_interp_org );
 	record->m_player->SetAbsAngles( record->m_interp_ang );
 	record->m_player->SetPoseParameters( record->m_poses );
-	record->m_player->SetAnimLayers( record->m_layers );
+	record->m_player->SetAnimLayers( record->bone_layers() );
 
 	m_running = true;
 

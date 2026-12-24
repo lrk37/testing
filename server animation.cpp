@@ -82,10 +82,20 @@ void AddActivityModifier(const char* szName)
 		return;
 
 	char szLookup[32];
-	std::strcpy(szLookup, szName);
-	static CUtlSymbolTable_t* modifier = *pattern::find(g_csgo.m_client_dll, "B9 ? ? ? ? 50 E8 ? ? ? ? 8B 4F").add(0x1).as< CUtlSymbolTable_t** >();
+	strncpy(szLookup, szName, sizeof(szLookup) - 1);
+	szLookup[sizeof(szLookup) - 1] = '\0';
+
+	static CUtlSymbolTable_t* modifier = nullptr;
 	if (!modifier)
-		return;
+	{
+		auto addr = pattern::find(g_csgo.m_client_dll, "B9 ? ? ? ? 50 E8 ? ? ? ? 8B 4F");
+		if (!addr)
+			return;
+
+		modifier = *addr.add(0x1).as< CUtlSymbolTable_t** >();
+		if (!modifier)
+			return;
+	}
 
 	auto sym = modifier->find_or_insert(szLookup);
 	if (sym != 0xFFFF)
@@ -560,12 +570,15 @@ void ServerAnimations::DoAnimationEvent( CCSGOPlayerAnimState* pState, int animE
 
 void ServerAnimations::HandleWeapons( CCSGOPlayerAnimState* pAnimState, C_AnimationLayer* pLayers, int viewmodel_act )
 {
+	if ( !pAnimState || !pLayers )
+		return;
+
 	//c_weapon* wep = globals_i.local_player->active_weapon();
 	bool swing_left = false;
 	C_AnimationLayer* pLayer = nullptr;
 	WeaponInfo* data = pAnimState->m_player && pAnimState->m_player->GetActiveWeapon() ? pAnimState->m_player->GetActiveWeapon()->GetWpnData() : nullptr;
 
-	if ( data && data->m_weapon_type == WEAPONTYPE_KNIFE && pAnimState->m_weapon->m_flNextPrimaryAttack() + .4f < g_csgo.m_globals->m_curtime )
+	if ( data && data->m_weapon_type == WEAPONTYPE_KNIFE && pAnimState->m_weapon && pAnimState->m_weapon->m_flNextPrimaryAttack() + .4f < g_csgo.m_globals->m_curtime )
 		swing_left = true;
 
 	switch ( viewmodel_act )
@@ -791,7 +804,7 @@ void ServerAnimations::DoPreAnimation( CCSGOPlayerAnimState& pred_state, CUserCm
 				g_ctx.m_body_pred = g_csgo.m_globals->m_curtime + 1.1f;
 			}
 
-			SimulateFeetYaw( p, g_ctx.m_local->m_flLowerBodyYawTarget(), /*cmd->m_view_angles.y*/g_ctx.m_local->m_flLowerBodyYawTarget(), m_fake_feet_yaw );
+			SimulateFeetYaw( p, g_ctx.m_local->m_flLowerBodyYawTarget(), cmd->m_view_angles.y, m_fake_feet_yaw );
 		}
 	}
 }
@@ -824,7 +837,7 @@ float ServerAnimations::GetPredFeetRange()
 {
 	auto animstate = PredictAnimationState( g_ctx.m_local, ang_t( 0.f, 0.f, 0.f ) ).first; // viewangles dont matter for what we need here.
 
-	float flAimMatrixWidthRange = math::Lerp( std::clamp( animstate.m_speed_as_portion_of_run_top_speed, 0.f, 1.f ), 1.0f, math::Lerp( animstate.m_walk_run_transition, 0.8f, 0.5f ) );
+	float flAimMatrixWidthRange = math::Lerp( std::clamp( animstate.m_speed_as_portion_of_walk_top_speed, 0.f, 1.f ), 1.0f, math::Lerp( animstate.m_walk_run_transition, 0.8f, 0.5f ) );
 	if ( animstate.m_anim_duck_amount > 0 )
 	{
 		flAimMatrixWidthRange = math::Lerp( animstate.m_anim_duck_amount * std::clamp( animstate.m_speed_as_portion_of_crouch_top_speed, 0.f, 1.f ), flAimMatrixWidthRange, 0.5f );
@@ -841,7 +854,7 @@ void ServerAnimations::SimulateFeetYaw( CCSGOPlayerAnimState* animstate, float l
 	float flEyeFootDelta = math::NormalizedAngle( eye_yaw - custom_feet_yaw );
 
 	// narrow the available aim matrix width as speed increases
-	float flAimMatrixWidthRange = math::Lerp( std::clamp( animstate->m_speed_as_portion_of_run_top_speed, 0.f, 1.f ), 1.0f, math::Lerp( animstate->m_walk_run_transition, 0.8f, 0.5f ) );
+	float flAimMatrixWidthRange = math::Lerp( std::clamp( animstate->m_speed_as_portion_of_walk_top_speed, 0.f, 1.f ), 1.0f, math::Lerp( animstate->m_walk_run_transition, 0.8f, 0.5f ) );
 
 	if ( animstate->m_anim_duck_amount > 0 )
 	{

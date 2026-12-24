@@ -34,8 +34,8 @@ void GVariables::InitRagebot()
 	m_bools[ "aimbot_zeus" ] = false;
 	m_bools[ "aimbot_knife" ] = false;
 	m_bools[ "aimbot_silent" ] = false;
-	m_bools[ "aimbot_resolve_fake" ] = false;
-	m_bools[ "aimbot_resolve_desync" ] = false;
+	m_bools[ "aimbot_resolve_fake" ] = true;
+	m_bools[ "aimbot_resolve_desync" ] = true;
 	m_bools[ "aimbot_headshot_only" ] = false;
 	m_bools[ "draw_aimbot_matrix" ] = false;
 	m_colors[ "aimbot_matrix_color" ] = Color( 255, 255, 255, 255 );

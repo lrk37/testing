@@ -140,6 +140,7 @@ void Resolver::CheckAnimations( LagRecord* record, AimPlayer* data )
 			if ( i == 0 && data->m_player->GetSequenceActivity( cur->m_layers[ 3 ].m_sequence ) == 979 && !data->m_cant_predict_lby )
 			{
 				data->m_update_offsets.push_front( { data->m_updates_post_lby, record->m_anim_time } );
+				data->m_last_update_time = record->m_anim_time;
 			}
 		}
 
@@ -286,10 +287,9 @@ int Resolver::GetTimingOffset( AimPlayer* data )
 	while ( data->m_update_offsets.size() > 64 )
 		data->m_update_offsets.pop_back();
 
-	// this repeating shit is bungus as fuck bruzz...
-	// todo: figure out a way to get this workinnn... idk if anyone uses this anyways tho maybe fam or astral idk wtf Kill me
+	// a repeating offset cannot be predicted reliably, so report no timing instead of a sentinel value.
 	if ( best_type == AimPlayer::LBYDelayType_t::REPEATING )
-		return -INT_MAX;
+		return 0;
 
 	return best_offset;
 }
@@ -468,6 +468,13 @@ void AimPlayer::OnImpact( ImpactRecord* impact )
 		{
 			record->m_poses[ i ] = shot_record->m_poses[ i ];
 		}
+
+		record->m_has_sim_layers = shot_record->m_has_sim_layers;
+		if ( record->m_has_sim_layers )
+		{
+			for ( int i = 0; i < 13; ++i )
+				record->m_sim_layers[ i ] = shot_record->m_sim_layers[ i ];
+		}
 	
 		record->m_old_state = shot_record->m_old_state;
 	
@@ -491,6 +498,9 @@ void AimPlayer::OnImpact( ImpactRecord* impact )
 		record->m_interp_time = shot_record->m_interp_time;
 	}
 	
+	// the resolved yaw we shot at, every test offsets from this base.
+	const float base_eye_yaw = record->m_eye_angles.y;
+
 	auto trace_start = impact->m_shot->m_pos;
 	auto shot_dir = ( impact->m_pos - trace_start ).normalized();
 	auto trace_end = trace_start + ( shot_dir * impact->m_shot->m_weapon_dist );
@@ -499,12 +509,16 @@ void AimPlayer::OnImpact( ImpactRecord* impact )
 	{
 		if ( record->m_mode == Resolver::Modes::RESOLVE_UPDATE )
 		{
-			if ( m_logged_timer == record->m_lby_offset )
+			if ( record->m_lby_offset >= 0 )
 			{
-				m_logged_timer = -1;
-			}
+				if ( m_logged_timer == record->m_lby_offset )
+				{
+					m_logged_timer = -1;
+				}
 
-			m_blacklisted_timings.emplace_back( record->m_lby_offset );
+				if ( std::find( m_blacklisted_timings.begin(), m_blacklisted_timings.end(), record->m_lby_offset ) == m_blacklisted_timings.end() )
+					m_blacklisted_timings.emplace_back( record->m_lby_offset );
+			}
 		}
 		else
 			++m_missed_shots;
@@ -515,12 +529,15 @@ void AimPlayer::OnImpact( ImpactRecord* impact )
 		{
 			if ( i != 0 )
 			{
-				record->m_eye_angles.y += i;
+				record->m_eye_angles.y = base_eye_yaw + i;
 
 				*animstate = record->m_old_state;
 
 				animstate->m_last_update_frame = g_csgo.m_globals->m_frame - 1;
 				animstate->update_( record->m_eye_angles );
+
+				record->m_player->GetAnimLayers( record->m_sim_layers );
+				record->m_has_sim_layers = true;
 
 				record->m_player->GetPoseParameters( record->m_poses );
 				record->m_abs_ang = { 0.f, animstate->m_abs_yaw, 0.f };
@@ -564,7 +581,7 @@ void AimPlayer::OnImpact( ImpactRecord* impact )
 	}
 	else
 	{
-		if ( record->m_mode == Resolver::Modes::RESOLVE_UPDATE )
+		if ( record->m_mode == Resolver::Modes::RESOLVE_UPDATE && record->m_lby_offset >= 0 )
 		{
 			m_logged_timer = record->m_lby_offset;
 		}
@@ -573,12 +590,15 @@ void AimPlayer::OnImpact( ImpactRecord* impact )
 	
 		for ( int i = 10; i < 360; i += 10 )
 		{
-			record->m_eye_angles.y += i;
+			record->m_eye_angles.y = base_eye_yaw + i;
 	
 			*animstate = record->m_old_state;
 	
 			animstate->m_last_update_frame = g_csgo.m_globals->m_frame - 1;
 			animstate->update( record->m_eye_angles );
+
+			record->m_player->GetAnimLayers( record->m_sim_layers );
+			record->m_has_sim_layers = true;
 	
 			record->m_player->GetPoseParameters( record->m_poses );
 			record->m_abs_ang = { 0.f, animstate->m_abs_yaw, 0.f };
@@ -616,6 +636,8 @@ void AimPlayer::OnImpact( ImpactRecord* impact )
 		}
 	}
 	
+	record->m_eye_angles.y = base_eye_yaw;
+
 	*animstate = backup_state;
 	shot_record->m_player->SetPoseParameters( old_poses );
 	shot_record->m_player->SetAnimLayers( old_layers );
@@ -972,7 +994,7 @@ void Resolver::ResolveStand( AimPlayer* data, LagRecord* record )
 	if ( data->m_lby_changed )
 	{
 		// 979 could trigger
-		if ( data->m_last_lby_delta / data->m_update_increment > 120.0f )
+		if ( data->m_update_increment > 0.f && data->m_last_lby_delta / data->m_update_increment > 120.0f )
 		{
 			if ( data->m_979_count )
 			{

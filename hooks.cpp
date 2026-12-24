@@ -66,7 +66,7 @@ void AbsYawLog(CRecvProxyData* proxydata, Address ptr)
 		if (state)
 		{
 			// narrow the available aim matrix width as speed increases
-			float flAimMatrixWidthRange = math::Lerp(std::clamp(state->m_speed_as_portion_of_run_top_speed, 0.f, 1.f), 1.0f, math::Lerp(state->m_walk_run_transition, 0.8f, 0.5f));
+			float flAimMatrixWidthRange = math::Lerp(std::clamp(state->m_speed_as_portion_of_walk_top_speed, 0.f, 1.f), 1.0f, math::Lerp(state->m_walk_run_transition, 0.8f, 0.5f));
 
 			if (state->m_anim_duck_amount > 0)
 			{

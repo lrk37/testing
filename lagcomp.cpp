@@ -88,6 +88,9 @@ bool AimPlayer::UpdateAnimations( LagRecord* record )
 	record->store( m_player );
 	record->m_left_dormancy = m_went_dormant;
 
+	// time between this animation update and the previous one.
+	m_update_increment = previous && !m_went_dormant ? ( record->m_anim_time - previous->m_anim_time ) : 0.f;
+
 	const bool valid_update = !previous || record->m_sim_time > m_highest_simtime;
 
 	g_csgo.m_globals->m_curtime = record->m_anim_time;
@@ -216,8 +219,12 @@ bool AimPlayer::UpdateAnimations( LagRecord* record )
 
 	UpdatePlayerAnims( state );
 
-	g_server_animations.SimulateFeetYaw( state, record->m_body, record->m_body/*record->m_eye_angles.y*/, m_max_feet_yaw );
-	g_server_animations.SimulateFeetYaw( state, record->m_body, record->m_body/*record->m_eye_angles.y*/, m_min_feet_yaw );
+	// start from the clamp boundaries so the simulation gives the two extreme feet yaws.
+	m_max_feet_yaw = record->m_body + 180.f;
+	m_min_feet_yaw = record->m_body - 180.f;
+
+	g_server_animations.SimulateFeetYaw( state, record->m_body, record->m_eye_angles.y, m_max_feet_yaw );
+	g_server_animations.SimulateFeetYaw( state, record->m_body, record->m_eye_angles.y, m_min_feet_yaw );
 
 	record->m_max_feet_yaw = m_max_feet_yaw;
 	record->m_min_feet_yaw = m_min_feet_yaw;
@@ -235,10 +242,14 @@ bool AimPlayer::UpdateAnimations( LagRecord* record )
 	else
 		m_detected_desync = false;
 
+	// save the layers our animation update just produced, the networked ones stay in m_layers.
+	m_player->GetAnimLayers( record->m_sim_layers );
+	record->m_has_sim_layers = true;
+
 	m_player->GetPoseParameters( record->m_poses );
 	record->m_abs_ang = record->m_interp_ang = m_player->GetAbsAngles();
 
-	m_player->SetAnimLayers( record->m_layers ); // bone setup does NOT do this
+	m_player->SetAnimLayers( record->bone_layers() ); // bone setup does NOT do this
 	g_bones.setup( m_player, nullptr, record );
 
 	backup.restore( m_player );

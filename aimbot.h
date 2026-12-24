@@ -218,7 +218,14 @@ public:
 
 		m_cant_predict_lby = true;
 		m_facing_player = nullptr;
-		//m_logged_timer = -1;
+
+		// do not carry resolver timing data over from a previous life.
+		m_logged_timer = -1;
+		m_last_update_time = 0.f;
+		m_update_increment = 0.f;
+		m_update_offsets.clear();
+		m_blacklisted_timings.clear();
+		m_blacklisted_angles.clear();
 
 		reset_knife();
 

@@ -363,7 +363,10 @@ public:
 	player_info_t m_player_info;
 
 	bool DelayShot( AimPlayer* data, LagRecord* record, float damage, float safety );
+	void PrepareDelayShotPositions();
 	void UpdateEarlyStop();
+
+	std::vector<vec3_t> m_delay_shoot_positions;
 
 	void DoKnifeBot();
 

@@ -214,6 +214,31 @@ void Aimbot::StripAttack()
 		g_ctx.m_cmd->m_buttons &= ~IN_ATTACK;
 }
 
+void Aimbot::PrepareDelayShotPositions()
+{
+	m_delay_shoot_positions.clear();
+
+	if ( !m_settings.delay_shot || g_movement.m_fakewalking || g_ctx.m_local->m_vecVelocity().length_2d() <= 0.1f )
+		return;
+
+	// the next ticks of local movement are the same for every target, so predict them only once.
+	const vec3_t restore_pos = g_ctx.m_shoot_pos;
+
+	m_delay_shoot_positions.reserve( g_ctx.m_max_lag );
+
+	for ( int i = 0; i < g_ctx.m_max_lag; i++ )
+	{
+		g_inputpred.predict();
+
+		vec3_t pos;
+		g_ctx.m_local->GetEyePos( &pos );
+		m_delay_shoot_positions.push_back( pos );
+	}
+
+	g_ctx.m_shoot_pos = restore_pos;
+	g_inputpred.SetDatamap( g_inputpred.og_predicted );
+}
+
 bool Aimbot::DelayShot( AimPlayer* data, LagRecord* record, float damage, float safety )
 {
 	if ( !g_aimbot.m_settings.delay_shot || m_stop_next_tick || g_ctx.m_local->m_vecVelocity().length_2d() <= 0.1f || g_movement.m_fakewalking || !record || !( record->m_flags & FL_ONGROUND ) )
@@ -255,7 +280,8 @@ bool Aimbot::DelayShot( AimPlayer* data, LagRecord* record, float damage, float 
 		if ( m_settings.delay_shot_disable_vulnerable && ( g_csgo.m_cl->m_server_tick + i ) - record->m_tick >= std::max( record->m_lag, 8 ) )
 			break;
 
-		g_inputpred.predict();
+		if ( i >= static_cast<int>( m_delay_shoot_positions.size() ) )
+			break;
 
 		if ( g_Variables.m_bools[ "aimbot_reduce_delay_shot_intensity" ] && i % ( g_Variables.m_ints[ "aimbot_delay_shot_intensity" ] + 1 ) == 0 )
 			continue;
@@ -271,7 +297,7 @@ bool Aimbot::DelayShot( AimPlayer* data, LagRecord* record, float damage, float 
 		if ( !damage_can_improve && !safety_can_improve )
 			continue;
 
-		g_ctx.m_local->GetEyePos( &g_ctx.m_shoot_pos );
+		g_ctx.m_shoot_pos = m_delay_shoot_positions[ i ];
 
 		// no point to keep predicting if we can no longer hit.
 		if ( !data->AimAtRecord( record, shot_data.pos, shot_data.hitbox, shot_data.damage, shot_data.hitchance, shot_data.fake_amount, true ) )
@@ -515,6 +541,8 @@ void Aimbot::think()
 	}
 
 	const bool OnTheFuckingGround = g_ctx.m_local->m_fFlags() & FL_ONGROUND && ( g_ctx.m_flags & FL_ONGROUND || !( g_ctx.m_buttons & IN_JUMP ) );
+
+	PrepareDelayShotPositions();
 
 	BestTarget_t best;
 

@@ -606,7 +606,7 @@ void ServerAnimations::HandleWeapons( CCSGOPlayerAnimState* pAnimState, C_Animat
 		{
 			g_csgo.m_model_cache->BeginLock();
 			should_override_order = true;
-			int seq = SelectSequenceFromActMods( !swing_left ? 961 : 962 );
+			int seq = SelectSequenceFromActMods( !swing_left ? ACT_CSGO_FIRE_PRIMARY : ACT_CSGO_FIRE_PRIMARY_OPT_1 );
 			pLayer->m_sequence = seq;
 			float flPlaybackRate = pAnimState->m_player->GetLayerSequenceCycleRate( pLayer, seq );
 			pLayer->m_playback_rate = flPlaybackRate;
@@ -622,7 +622,7 @@ void ServerAnimations::HandleWeapons( CCSGOPlayerAnimState* pAnimState, C_Animat
 		{
 			g_csgo.m_model_cache->BeginLock();
 			should_override_order = true;
-			int seq = SelectSequenceFromActMods( 963 );
+			int seq = SelectSequenceFromActMods( ACT_CSGO_FIRE_PRIMARY_OPT_2 );
 			pLayer->m_sequence = seq;
 			float flPlaybackRate = pAnimState->m_player->GetLayerSequenceCycleRate( pLayer, seq );
 			pLayer->m_playback_rate = flPlaybackRate;
@@ -644,7 +644,7 @@ void ServerAnimations::HandleWeapons( CCSGOPlayerAnimState* pAnimState, C_Animat
 		{
 			g_csgo.m_model_cache->BeginLock();
 			should_override_order = true;
-			int seq = SelectSequenceFromActMods( 964 );
+			int seq = SelectSequenceFromActMods( ACT_CSGO_FIRE_SECONDARY );
 			pLayer->m_sequence = seq;
 			float flPlaybackRate = pAnimState->m_player->GetLayerSequenceCycleRate( pLayer, seq );
 			pLayer->m_playback_rate = flPlaybackRate;
@@ -659,7 +659,7 @@ void ServerAnimations::HandleWeapons( CCSGOPlayerAnimState* pAnimState, C_Animat
 		DoAnimationEvent( pAnimState, PLAYERANIMEVENT_FIRE_GUN_SECONDARY, pLayers );
 		break;
 	case ACT_VM_RELOAD:
-	case 831:
+	case ACT_SECONDARY_VM_RELOAD:
 		DoAnimationEvent( pAnimState, PLAYERANIMEVENT_RELOAD, pLayers );
 		break;
 	case ACT_VM_PULLPIN:

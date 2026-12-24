@@ -284,16 +284,32 @@ bool __fastcall SetupBones(void* ecx, void* edx, BoneArray* out, int max, int ma
 		auto cache = &player->m_BoneCache();
 		if (cache)
 		{
-			std::memcpy(cache->m_pCachedBones, g_server_animations.local_render_matrix, sizeof(BoneArray) * cache->m_CachedBoneCount);
-			//std::memcpy( player->m_pBoneMergeCache(), g_server_animations.local_render_matrix, sizeof(BoneArray) * cache->m_CachedBoneCount);
+			// the local matrix only changes when it is rebuilt, so skip the copy, the delta pass
+			// and the attachment helper when the same data is already in the bone cache.
+			static int    built_generation = -1;
+			static vec3_t built_delta{};
+			static bool   built_attachments = false;
 
-			vec3_t delta = g_ctx.m_local->GetAbsOrigin() - g_server_animations.last_render_setup;
-			for (auto i = 0; i < cache->m_CachedBoneCount; i++)
-				cache->m_pCachedBones[i].SetOrigin(cache->m_pCachedBones[i].GetOrigin() + delta);
+			const int generation = g_server_animations.local_render_generation;
+			const vec3_t delta = g_ctx.m_local->GetAbsOrigin() - g_server_animations.last_render_setup;
 
-			if (mask == 512)
+			if (generation != built_generation || delta.x != built_delta.x || delta.y != built_delta.y || delta.z != built_delta.z)
+			{
+				std::memcpy(cache->m_pCachedBones, g_server_animations.local_render_matrix, sizeof(BoneArray) * cache->m_CachedBoneCount);
+				//std::memcpy( player->m_pBoneMergeCache(), g_server_animations.local_render_matrix, sizeof(BoneArray) * cache->m_CachedBoneCount);
+
+				for (auto i = 0; i < cache->m_CachedBoneCount; i++)
+					cache->m_pCachedBones[i].SetOrigin(cache->m_pCachedBones[i].GetOrigin() + delta);
+
+				built_generation = generation;
+				built_delta = delta;
+				built_attachments = false;
+			}
+
+			if (mask == 512 && !built_attachments)
 			{
 				attachment_helper(player, player->GetModelPtr());
+				built_attachments = true;
 			}
 
 			if (out)

@@ -190,6 +190,7 @@ void Hooks::RunCommand( Entity* ent, CUserCmd* cmd, IMoveHelper* movehelper )
 					g_ctx.m_local->SetAbsAngles( ang_t( 0.f, g_ctx.m_render_abs, 0.f ) );
 					g_bones.Bro( g_ctx.m_local, BONE_USED_BY_ANYTHING, g_server_animations.local_render_matrix );
 					g_server_animations.last_render_setup = g_ctx.m_local->GetAbsOrigin();
+					++g_server_animations.local_render_generation;
 				}
 			}
 

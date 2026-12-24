@@ -80,6 +80,14 @@ float HVH::DynamicFreestand( Player* target, std::vector<AdaptiveAngle> angles, 
 		if ( len <= 0.f )
 			continue;
 
+		// a clear line has no solid points, so skip the 4 unit grid.
+		CGameTrace clear_trace;
+		static CTraceFilterWorldOnly world_filter;
+		g_csgo.m_engine_trace->TraceRay( Ray( start, end ), MASK_SHOT_HULL, &world_filter, &clear_trace );
+
+		if ( clear_trace.m_fraction >= 1.f && !clear_trace.m_startsolid )
+			continue;
+
 		// step thru the total distance, 4 units per step.
 		float i = 0.f;
 		for ( ; i < len; i += STEP )
@@ -133,6 +141,14 @@ void HVH::SetFreestandInfo( Player* target )
 		vec3_t dir = end - start;
 		float len = dir.normalize();
 		if ( len <= 0.f )
+			continue;
+
+		// a clear line has no solid points, so skip the 4 unit grid.
+		CGameTrace clear_trace;
+		static CTraceFilterWorldOnly world_filter;
+		g_csgo.m_engine_trace->TraceRay( Ray( start, end ), MASK_SHOT_HULL, &world_filter, &clear_trace );
+
+		if ( clear_trace.m_fraction >= 1.f && !clear_trace.m_startsolid )
 			continue;
 
 		// step thru the total distance, 4 units per step.

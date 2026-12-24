@@ -50,6 +50,7 @@ public:
 	BoneArray* local_matrix;
 	BoneArray* local_render_matrix;
 	vec3_t last_render_setup;
+	int local_render_generation;
 	bool should_override_order;
 };
 

@@ -371,30 +371,84 @@ std::pair<float, bool>  Resolver::FreestandYaw( AimPlayer* data, Player* from_pl
 
 	vec3_t enemy_pos; data->m_player->GetEyePos( &enemy_pos );
 
+	// reuse the per angle samples when the geometry did not change.
+	if ( m_fs_samples.empty() || m_fs_from != from_player || m_fs_shoot_pos.x != shoot_pos.x || m_fs_shoot_pos.y != shoot_pos.y || m_fs_shoot_pos.z != shoot_pos.z
+		|| m_fs_enemy_pos.x != enemy_pos.x || m_fs_enemy_pos.y != enemy_pos.y || m_fs_enemy_pos.z != enemy_pos.z )
+	{
+		m_fs_samples.clear();
+		m_fs_from = from_player;
+		m_fs_shoot_pos = shoot_pos;
+		m_fs_enemy_pos = enemy_pos;
+	}
+
+	static CTraceFilterWorldOnly world_filter;
+
 	vec3_t closest_pos{};
 	int lowest_iterator = std::numeric_limits<int>::max();
 
 	for ( auto it = angles.begin(); it != angles.end(); ++it )
 	{
-		vec3_t trace_start{ enemy_pos.x + std::cos( math::deg_to_rad( it->m_yaw ) ) * RANGE,
-			enemy_pos.y + std::sin( math::deg_to_rad( it->m_yaw ) ) * RANGE,
-			enemy_pos.z };
+		FreestandSample_t* sample = nullptr;
 
-		vec3_t dir = shoot_pos - trace_start;
-		float len = dir.normalize();
-
-		for ( float i{ 0.f }; i < len; i += STEP )
+		for ( auto& cached : m_fs_samples )
 		{
-			if ( g_csgo.m_engine_trace->GetPointContents( trace_start + ( dir * i ), MASK_SHOT_HULL ) & MASK_SHOT_HULL )
+			if ( cached.m_yaw == it->m_yaw )
 			{
-				it->m_dist += STEP;
-				valid = true;
+				sample = &cached;
+				break;
+			}
+		}
 
-				if ( i < lowest_iterator )
+		if ( !sample )
+		{
+			FreestandSample_t fresh{};
+			fresh.m_yaw = it->m_yaw;
+			fresh.m_first_step = std::numeric_limits<int>::max();
+
+			vec3_t trace_start{ enemy_pos.x + std::cos( math::deg_to_rad( it->m_yaw ) ) * RANGE,
+				enemy_pos.y + std::sin( math::deg_to_rad( it->m_yaw ) ) * RANGE,
+				enemy_pos.z };
+
+			vec3_t dir = shoot_pos - trace_start;
+			float len = dir.normalize();
+
+			// if one ray test shows the line is fully clear, no point on it can be solid.
+			// blocked lines still use the same 4 unit point grid as before.
+			CGameTrace clear_trace;
+			g_csgo.m_engine_trace->TraceRay( Ray( trace_start, shoot_pos ), MASK_SHOT_HULL, &world_filter, &clear_trace );
+
+			if ( !( clear_trace.m_fraction >= 1.f && !clear_trace.m_startsolid ) )
+			{
+				for ( float i{ 0.f }; i < len; i += STEP )
 				{
-					closest_pos = trace_start + ( dir * i );
-					lowest_iterator = i;
+					if ( g_csgo.m_engine_trace->GetPointContents( trace_start + ( dir * i ), MASK_SHOT_HULL ) & MASK_SHOT_HULL )
+					{
+						fresh.m_dist += STEP;
+						fresh.m_valid = true;
+
+						if ( i < fresh.m_first_step )
+						{
+							fresh.m_first_pos = trace_start + ( dir * i );
+							fresh.m_first_step = i;
+						}
+					}
 				}
+			}
+
+			m_fs_samples.push_back( fresh );
+			sample = &m_fs_samples.back();
+		}
+
+		it->m_dist += sample->m_dist;
+
+		if ( sample->m_valid )
+		{
+			valid = true;
+
+			if ( sample->m_first_step < lowest_iterator )
+			{
+				closest_pos = sample->m_first_pos;
+				lowest_iterator = sample->m_first_step;
 			}
 		}
 	}
@@ -520,10 +574,11 @@ void AimPlayer::OnImpact( ImpactRecord* impact )
 					m_blacklisted_timings.emplace_back( record->m_lby_offset );
 			}
 		}
-		else
-			++m_missed_shots;
+					else
+				++m_missed_shots;
 	
 		BackupRecord backup_record;
+		backup_record.store( m_player );
 	
 		for ( int i = 0; i < 360; i += 10 )
 		{
@@ -549,10 +604,10 @@ void AimPlayer::OnImpact( ImpactRecord* impact )
 					// realllyyyy shit way of doing this
 					// but as far as i can tell it fixes the bone setup issues
 					// so idgaf LOL XD LOLOL XD ROFL LMAO
-					backup_record.store( m_player );
 					record->cache();
 					g_csgo.m_engine_trace->ClipRayToEntity( Ray( trace_start, trace_end ), MASK_SHOT, record->m_player, &tr );
 					backup_record.restore( m_player );
+
 
 					if ( tr.m_entity != record->m_player )
 					{
@@ -591,6 +646,7 @@ void AimPlayer::OnImpact( ImpactRecord* impact )
 		}
 
 		BackupRecord backup_record;
+		backup_record.store( m_player );
 	
 		for ( int i = 10; i < 360; i += 10 )
 		{
@@ -614,7 +670,6 @@ void AimPlayer::OnImpact( ImpactRecord* impact )
 				// realllyyyy shit way of doing this
                 // but as far as i can tell it fixes the bone setup issues
                 // so idgaf LOL XD LOLOL XD ROFL LMAO
-				backup_record.store( m_player );
 				record->cache();
 				g_csgo.m_engine_trace->ClipRayToEntity( Ray( trace_start, trace_end ), MASK_SHOT, record->m_player, &tr );
 				backup_record.restore(m_player);
@@ -916,6 +971,9 @@ void PushClampedAngles( AimPlayer* data, LagRecord* record, std::vector<float>& 
 
 void Resolver::ResolveStand( AimPlayer* data, LagRecord* record )
 {
+	// world traces can change between records, so start with a fresh freestand cache.
+	m_fs_samples.clear();
+
 	// its fine to only set this inside of ResolveStand since we dont log any other states.
 	float backwards = math::CalcAngle( data->m_facing_player ? data->m_facing_player->m_vecOrigin() : g_ctx.m_shoot_pos, record->m_origin ).y;
 	auto fs_data = FreestandYaw( data, data->m_facing_player, { backwards, backwards - 90.f, backwards + 90.f, backwards + 180.f } );

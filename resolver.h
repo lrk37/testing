@@ -56,6 +56,20 @@ public:
 	void process_override();
 
 public:
+	struct FreestandSample_t
+	{
+		float  m_yaw;
+		float  m_dist;
+		bool   m_valid;
+		int    m_first_step;
+		vec3_t m_first_pos;
+	};
+
+	Player*  m_fs_from;
+	vec3_t   m_fs_shoot_pos;
+	vec3_t   m_fs_enemy_pos;
+	std::vector<FreestandSample_t> m_fs_samples;
+
 	LagRecord m_resolver_record;
 };
 

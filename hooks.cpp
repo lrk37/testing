@@ -365,6 +365,58 @@ bool __fastcall SetupBones(void* ecx, void* edx, BoneArray* out, int max, int ma
 	return oSetupBones(ecx, edx, out, max, mask, curtime);
 }
 
+// local listen-server ground truth: server.dll animation update and bone setup.
+typedef void(__vectorcall* fnServerAnimUpdate)(void*, void*, float, float, float, void*);
+fnServerAnimUpdate oServerAnimUpdate;
+
+void __vectorcall hkServerAnimUpdate(void* state, void* edx, float a3, float yaw, float pitch, void* a6)
+{
+	oServerAnimUpdate(state, edx, a3, yaw, pitch, a6);
+	g_server_animations.OnServerAnimUpdate(state);
+}
+
+typedef void(__fastcall* fnServerSetupBones)(void*, void*, BoneArray*, int);
+fnServerSetupBones oServerSetupBones;
+
+void __fastcall hkServerSetupBones(void* ecx, void* edx, BoneArray* out, int boneMask)
+{
+	oServerSetupBones(ecx, edx, out, boneMask);
+	g_server_animations.OnServerSetupBones(ecx, out);
+}
+
+void TryInstallServerCompare()
+{
+	static bool done = false;
+	if (done)
+		return;
+
+	if (!g_csgo.m_server_dll)
+		return;
+
+	// unique patterns in the 2018 server.dll (within 72 MB).
+	Address update = pattern::find(g_csgo.m_server_dll, XOR("55 8B EC 83 E4 F8 83 EC 18 56 57 8B F9 F3 0F 11 54 24 08 F3 0F 11 4C 24 0C 8B 4F 50 85 C9"));
+	Address setupbones = pattern::find(g_csgo.m_server_dll, XOR("55 8B EC 83 E4 F0 B8 48 1C 00 00 E8"));
+
+	done = true;
+
+	if (!update || !setupbones)
+	{
+		printf_s("server compare: patterns not found\n");
+		return;
+	}
+
+	if (MH_CreateHook(update.as<void*>(), reinterpret_cast<void*>(&hkServerAnimUpdate), reinterpret_cast<void**>(&oServerAnimUpdate)) != MH_OK
+		|| MH_CreateHook(setupbones.as<void*>(), reinterpret_cast<void*>(&hkServerSetupBones), reinterpret_cast<void**>(&oServerSetupBones)) != MH_OK)
+	{
+		printf_s("server compare: hook create failed\n");
+		return;
+	}
+
+	MH_EnableHook(update.as<void*>());
+	MH_EnableHook(setupbones.as<void*>());
+	printf_s("server compare: hooks installed\n");
+}
+
 typedef void(__thiscall* fnUpdatePostProcessingEffects)(void*);
 fnUpdatePostProcessingEffects oUpdatePostProcessingEffects;
 
@@ -843,6 +895,8 @@ void Hooks::init()
 	install_hook( "hkCL_DispatchSound", pattern::find(g_csgo.m_engine_dll, XOR("55 8B EC 81 EC ?? ?? ?? ?? 56 8B F1 8D 4D 98 E8")), reinterpret_cast<void*>(&hkCL_DispatchSound), reinterpret_cast<void**>(&oCL_DispatchSound) );
 	install_hook( "ShouldDrawViewModel", pattern::find(g_csgo.m_client_dll, XOR("55 8B EC 51 57 E8")), reinterpret_cast<void*>(&ShouldDrawViewModel), nullptr );
 	MH_EnableHook(MH_ALL_HOOKS);
+
+	TryInstallServerCompare();
 
 	for ( const char* name : g_failed_hooks )
 		printf_s( "hook failed: %s\n", name );

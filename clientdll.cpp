@@ -39,6 +39,7 @@ void Hooks::LevelShutdown()
 {
 	g_aimbot.reset();
 	g_shots.reset();
+	g_server_animations.ResetCompare();
 
 	g_ctx.m_local = nullptr;
 	g_ctx.m_weapon = nullptr;
@@ -109,6 +110,8 @@ void DrawServerHitboxes(int player_index) {
 
 void Hooks::FrameStageNotify( Stage_t stage )
 {
+	TryInstallServerCompare();
+
 	if ( stage != FRAME_START )
 		g_ctx.m_stage = stage;
 

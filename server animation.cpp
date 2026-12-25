@@ -1021,3 +1021,278 @@ void ServerAnimations::OnSetupWeaponAction(CCSGOPlayerAnimState* pState) {
 		}
 	}
 }
+
+// ---------------------------------------------------------------------------
+// local listen-server ground truth compare.
+// ---------------------------------------------------------------------------
+
+namespace
+{
+	// server.dll layout, from the 2018 server.dll (image base 0x10000000).
+	constexpr size_t SRV_ANIMSTATE_PLAYER = 0x50;  // CBasePlayer*
+	constexpr size_t SRV_ANIMSTATE_TIME = 0x5c;    // gpGlobals->curtime at last update
+	constexpr size_t SRV_ANIMSTATE_FRAME = 0x60;   // gpGlobals->framecount at last update
+	constexpr size_t SRV_ANIMSTATE_EYE_YAW = 0x68;
+	constexpr size_t SRV_ANIMSTATE_FOOT_YAW = 0x70; // abs yaw, written to SetAbsAngles
+	constexpr size_t SRV_ANIMSTATE_ORIGIN = 0xa0;
+	constexpr size_t SRV_PLAYER_ANIMSTATE = 0x25d4;
+
+	bool IsLoopbackServer()
+	{
+		return g_csgo.m_cl && g_csgo.m_cl->m_net_channel && g_csgo.m_cl->m_net_channel->IsLoopback();
+	}
+
+	void* ServerPlayerByIndex( int index )
+	{
+		if ( index <= 0 )
+			return nullptr;
+
+		using fn_t = void* ( __fastcall* )( int );
+		static fn_t fn = pattern::find( g_csgo.m_server_dll, "85 C9 7E 2A A1" ).as< fn_t >();
+		if ( !fn )
+			return nullptr;
+
+		return fn( index );
+	}
+}
+
+void ServerAnimations::ResetCompare()
+{
+	std::memset( m_compare_snap, 0, sizeof( m_compare_snap ) );
+	std::memset( m_compare_head, 0, sizeof( m_compare_head ) );
+	std::memset( m_compare_players, 0, sizeof( m_compare_players ) );
+}
+
+void ServerAnimations::OnServerAnimUpdate( void* state )
+{
+	if ( !state || !IsLoopbackServer() )
+		return;
+
+	void* player = *( void** )( (uintptr_t)state + SRV_ANIMSTATE_PLAYER );
+	if ( !player )
+		return;
+
+	const int max_clients = std::clamp( g_csgo.m_globals->m_max_clients, 1, kComparePlayers );
+
+	int index = 0;
+	for ( int i = 1; i <= max_clients; ++i )
+	{
+		if ( ServerPlayerByIndex( i ) == player )
+		{
+			index = i;
+			break;
+		}
+	}
+
+	if ( !index )
+		return;
+
+	m_compare_players[ index ] = player;
+
+	const int slot = m_compare_head[ index - 1 ]++ % kCompareSnapshots;
+	CompareSnapshot_t& snap = m_compare_snap[ index - 1 ][ slot ];
+	snap = {};
+	snap.m_valid = true;
+	snap.m_time = *( float* )( (uintptr_t)state + SRV_ANIMSTATE_TIME );
+	snap.m_frame = *( int* )( (uintptr_t)state + SRV_ANIMSTATE_FRAME );
+	snap.m_origin = *( vec3_t* )( (uintptr_t)state + SRV_ANIMSTATE_ORIGIN );
+	snap.m_eye_yaw = *( float* )( (uintptr_t)state + SRV_ANIMSTATE_EYE_YAW );
+	snap.m_foot_yaw = *( float* )( (uintptr_t)state + SRV_ANIMSTATE_FOOT_YAW );
+}
+
+void ServerAnimations::OnServerSetupBones( void* ent, BoneArray* out )
+{
+	if ( !ent || !out || !IsLoopbackServer() )
+		return;
+
+	int index = 0;
+	for ( int i = 1; i <= kComparePlayers; ++i )
+	{
+		if ( m_compare_players[ i ] == ent )
+		{
+			index = i;
+			break;
+		}
+	}
+
+	if ( !index )
+		return;
+
+	void* state = *( void** )( (uintptr_t)ent + SRV_PLAYER_ANIMSTATE );
+	if ( !state )
+		return;
+
+	const float time = *( float* )( (uintptr_t)state + SRV_ANIMSTATE_TIME );
+	const vec3_t origin = *( vec3_t* )( (uintptr_t)state + SRV_ANIMSTATE_ORIGIN );
+
+	CompareSnapshot_t* best = nullptr;
+	float best_dt = 0.0025f;
+
+	for ( int i = 0; i < kCompareSnapshots; ++i )
+	{
+		CompareSnapshot_t& snap = m_compare_snap[ index - 1 ][ i ];
+		if ( !snap.m_valid )
+			continue;
+
+		const float dt = fabsf( snap.m_time - time );
+		if ( dt >= best_dt )
+			continue;
+
+		if ( ( snap.m_origin - origin ).length_sqr() > 4.f && dt > 0.001f )
+			continue;
+
+		best_dt = dt;
+		best = &snap;
+	}
+
+	if ( !best )
+	{
+		const int slot = m_compare_head[ index - 1 ]++ % kCompareSnapshots;
+		best = &m_compare_snap[ index - 1 ][ slot ];
+		*best = {};
+		best->m_valid = true;
+		best->m_time = time;
+		best->m_origin = origin;
+	}
+
+	for ( int i = 0; i < 16; ++i )
+		best->m_bone_origin[ i ] = out[ i ].GetOrigin();
+
+	best->m_has_bones = true;
+}
+
+void ServerAnimations::LogCompare( AimPlayer* data, LagRecord* record )
+{
+	if ( !data || !record || !record->m_player || !g_ctx.m_local )
+		return;
+
+	if ( !IsLoopbackServer() )
+		return;
+
+	if ( !record->m_player->enemy( g_ctx.m_local ) )
+		return;
+
+	const int index = record->m_player->index();
+	if ( index < 1 || index > kComparePlayers )
+		return;
+
+	CompareSnapshot_t* best = nullptr;
+	float best_score = FLT_MAX;
+
+	for ( int i = 0; i < kCompareSnapshots; ++i )
+	{
+		CompareSnapshot_t& snap = m_compare_snap[ index - 1 ][ i ];
+		if ( !snap.m_valid )
+			continue;
+
+		const float dt = fabsf( snap.m_time - record->m_sim_time );
+		const float dp = ( snap.m_origin - record->m_origin ).length();
+
+		if ( dt > 0.125f || dp > 8.f )
+			continue;
+
+		const float score = dp * 4.f + dt * 50.f;
+		if ( score < best_score )
+		{
+			best_score = score;
+			best = &snap;
+		}
+	}
+
+	if ( !m_compare_open )
+	{
+		m_compare_open = true;
+		m_compare_file.open( "resolver_compare.log", std::ios::out | std::ios::trunc );
+		if ( m_compare_file )
+			m_compare_file << "# local server compare: CMP = one record vs server truth, SUM = averages per 200\n";
+	}
+
+	if ( !m_compare_file )
+		return;
+
+	if ( !best )
+	{
+		if ( m_compare_unmatched < 20 )
+		{
+			m_compare_file << tfm::format( "NOMATCH idx=%d sim=%.3f origin=(%.1f %.1f %.1f)\n",
+				index, record->m_sim_time, record->m_origin.x, record->m_origin.y, record->m_origin.z );
+			m_compare_file.flush();
+			++m_compare_unmatched;
+		}
+		return;
+	}
+
+	const float res_yaw = record->m_eye_angles.y;
+	const float pred_abs = record->m_abs_ang.y;
+	const float d_eye = math::NormalizedAngle( res_yaw - best->m_eye_yaw );
+	const float d_foot = math::NormalizedAngle( pred_abs - best->m_foot_yaw );
+	const float dt = best->m_time - record->m_sim_time;
+	const float dp = ( best->m_origin - record->m_origin ).length();
+
+	float head_err = -1.f;
+	float bone_err = -1.f;
+
+	if ( best->m_has_bones && record->m_setup && record->m_bones )
+	{
+		static int head_bone = -1;
+		if ( head_bone < 0 )
+		{
+			const model_t* model = record->m_player->GetModel();
+			const studiohdr_t* hdr = model ? g_csgo.m_model_info->GetStudioModel( model ) : nullptr;
+			const mstudiohitboxset_t* set = hdr ? hdr->GetHitboxSet( record->m_player->m_nHitboxSet() ) : nullptr;
+			const mstudiobbox_t* box = set ? set->GetHitbox( HITBOX_HEAD ) : nullptr;
+			if ( box )
+				head_bone = box->m_bone;
+		}
+
+		const int hb = ( head_bone >= 0 && head_bone < 16 ) ? head_bone : 8;
+		head_err = ( record->m_bones[ hb ].GetOrigin() - best->m_bone_origin[ hb ] ).length();
+
+		bone_err = 0.f;
+		for ( int i = 0; i < 16; ++i )
+			bone_err = std::max( bone_err, ( record->m_bones[ i ].GetOrigin() - best->m_bone_origin[ i ] ).length() );
+	}
+
+	CompareStats_t& st = m_compare_stats[ index - 1 ];
+	++st.m_n;
+	st.m_sum_eye += fabsf( d_eye );
+	st.m_sum_foot += fabsf( d_foot );
+
+	if ( fabsf( d_eye ) <= 10.f )
+		++st.m_eye10;
+	if ( fabsf( d_foot ) <= 10.f )
+		++st.m_foot10;
+
+	if ( head_err >= 0.f )
+	{
+		st.m_sum_head += head_err;
+		st.m_sum_bone += bone_err;
+		++st.m_bones;
+	}
+
+	char line[ 512 ];
+
+	if ( m_compare_lines < 8000 )
+	{
+		snprintf( line, sizeof( line ),
+			"CMP idx=%d tick=%d sim=%.3f srv_t=%.3f dt=%.3f dpos=%.2f mode=%d flags=%d conf=%d res_yaw=%.2f pred_abs=%.2f srv_eye=%.2f srv_foot=%.2f d_eye=%.2f d_foot=%.2f body=%.2f feet=(%.1f %.1f) lby_off=%d head=%.2f bone=%.2f\n",
+			index, record->m_tick, record->m_sim_time, best->m_time, dt, dp, (int)record->m_mode, record->m_flags,
+			data->m_resolver_confidence, res_yaw, pred_abs, best->m_eye_yaw, best->m_foot_yaw, d_eye, d_foot,
+			record->m_body, record->m_min_feet_yaw, record->m_max_feet_yaw, record->m_lby_offset, head_err, bone_err );
+		m_compare_file << line;
+		++m_compare_lines;
+	}
+
+	if ( st.m_n > 0 && ( st.m_n % 200 ) == 0 )
+	{
+		snprintf( line, sizeof( line ),
+			"SUM idx=%d n=%d avg_d_eye=%.2f eye_le10=%.1f avg_d_foot=%.2f foot_le10=%.1f avg_head=%.2f avg_bone=%.2f\n",
+			index, (int)st.m_n, st.m_sum_eye / (float)st.m_n, 100.f * (float)st.m_eye10 / (float)st.m_n,
+			st.m_sum_foot / (float)st.m_n, 100.f * (float)st.m_foot10 / (float)st.m_n,
+			st.m_bones ? st.m_sum_head / (float)st.m_bones : -1.f,
+			st.m_bones ? st.m_sum_bone / (float)st.m_bones : -1.f );
+		m_compare_file << line;
+	}
+
+	m_compare_file.flush();
+}

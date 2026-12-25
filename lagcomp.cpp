@@ -257,6 +257,8 @@ bool AimPlayer::UpdateAnimations( LagRecord* record )
 	g_csgo.m_globals->m_curtime = curtime;
 	g_csgo.m_globals->m_frametime = frametime;
 
+	g_server_animations.LogCompare( this, record );
+
 	return valid_update;
 }
 

@@ -9,6 +9,8 @@ inline GetExposureRange_t oGetExposureRange;
 using DrawModelExecuteFn = void( __thiscall* )( void*, IMatRenderContext* MatRenderContext, DrawModelState_t& DrawModelState, ModelRenderInfo_t& RenderInfo, matrix3x4_t* pCustomBoneToWorld );
 inline DrawModelExecuteFn oDrawModelExecute;
 
+void TryInstallServerCompare();
+
 class Hooks
 {
 public:

@@ -1,5 +1,8 @@
 #pragma once
 
+class AimPlayer;
+class LagRecord;
+
 enum PlayerAnimEvent_t
 {
 	PLAYERANIMEVENT_FIRE_GUN_PRIMARY = 0,
@@ -52,6 +55,50 @@ public:
 	vec3_t last_render_setup;
 	int local_render_generation;
 	bool should_override_order;
+
+public:
+	// local listen-server ground truth compare.
+	struct CompareSnapshot_t
+	{
+		bool   m_valid;
+		float  m_time;
+		int    m_frame;
+		vec3_t m_origin;
+		float  m_eye_yaw;
+		float  m_foot_yaw;
+		bool   m_has_bones;
+		vec3_t m_bone_origin[ 16 ];
+	};
+
+	struct CompareStats_t
+	{
+		unsigned int m_n;
+		unsigned int m_eye10;
+		unsigned int m_foot10;
+		unsigned int m_bones;
+		float        m_sum_eye;
+		float        m_sum_foot;
+		float        m_sum_head;
+		float        m_sum_bone;
+	};
+
+	static constexpr int kCompareSnapshots = 64;
+	static constexpr int kComparePlayers = 64;
+
+public:
+	void OnServerAnimUpdate( void* state );
+	void OnServerSetupBones( void* ent, BoneArray* out );
+	void LogCompare( AimPlayer* data, LagRecord* record );
+	void ResetCompare();
+
+	CompareSnapshot_t m_compare_snap[ kComparePlayers ][ kCompareSnapshots ];
+	CompareStats_t    m_compare_stats[ kComparePlayers ];
+	int               m_compare_head[ kComparePlayers ];
+	void*             m_compare_players[ kComparePlayers + 1 ];
+	std::ofstream     m_compare_file;
+	bool              m_compare_open;
+	unsigned int      m_compare_lines;
+	unsigned int      m_compare_unmatched;
 };
 
 extern ServerAnimations g_server_animations;

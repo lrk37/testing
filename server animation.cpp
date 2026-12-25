@@ -1304,15 +1304,26 @@ void ServerAnimations::LogCompare( AimPlayer* data, LagRecord* record )
 	if ( bone_err >= 0.f )
 		st.m_sum_bone += bone_err;
 
-	char line[ 512 ];
+	char line[ 768 ];
 
 	if ( m_compare_lines < 8000 )
 	{
+		int hits = 0, misses = 0;
+		for ( const auto& entry : data->m_shot_log )
+		{
+			if ( entry.m_reason == AimPlayer::LogReason_t::HIT || entry.m_reason == AimPlayer::LogReason_t::OVERLAP )
+				++hits;
+			else if ( entry.m_reason == AimPlayer::LogReason_t::MISS )
+				++misses;
+		}
+
 		snprintf( line, sizeof( line ),
-			"CMP idx=%d tick=%d sim=%.3f srv_t=%.3f dt=%.3f dpos=%.2f mode=%d flags=%d conf=%d res_yaw=%.2f pred_abs=%.2f srv_eye=%.2f srv_foot=%.2f d_eye=%.2f d_foot=%.2f body=%.2f feet=(%.1f %.1f) lby_off=%d head=%.2f bone=%.2f\n",
+			"CMP idx=%d tick=%d sim=%.3f srv_t=%.3f dt=%.3f dpos=%.2f mode=%d flags=%d conf=%d res_yaw=%.2f pred_abs=%.2f srv_eye=%.2f srv_foot=%.2f d_eye=%.2f d_foot=%.2f body=%.2f feet=(%.1f %.1f) lby_off=%d head=%.2f bone=%.2f shots=%d hits=%d miss=%d bl=%d tim=%d missed=%d c979=%d o979=%d lbyc=%d vel=%.1f\n",
 			index, record->m_tick, record->m_sim_time, best->m_time, dt, dp, (int)record->m_mode, record->m_flags,
 			data->m_resolver_confidence, res_yaw, pred_abs, best->m_eye_yaw, best->m_foot_yaw, d_eye, d_foot,
-			record->m_body, record->m_min_feet_yaw, record->m_max_feet_yaw, record->m_lby_offset, head_err, bone_err );
+			record->m_body, record->m_min_feet_yaw, record->m_max_feet_yaw, record->m_lby_offset, head_err, bone_err,
+			(int)data->m_shot_log.size(), hits, misses, (int)data->m_blacklisted_angles.size(), (int)data->m_blacklisted_timings.size(),
+			data->m_missed_shots, data->m_979_count, data->m_old_979_count, (int)data->m_lby_changed, record->m_anim_velocity.length_2d() );
 		m_compare_file << line;
 		++m_compare_lines;
 	}

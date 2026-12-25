@@ -1013,9 +1013,7 @@ void Resolver::ResolveStand( AimPlayer* data, LagRecord* record )
 
 	if ( record->m_mode == RESOLVE_UPDATE )
 	{
-		if ( data->m_lby_changed )
-			data->m_last_change_yaw = record->m_eye_angles.y;
-
+		data->m_last_change_yaw = record->m_eye_angles.y;
 		return;
 	}
 

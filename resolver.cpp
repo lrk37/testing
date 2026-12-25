@@ -1003,7 +1003,7 @@ void Resolver::ResolveStand( AimPlayer* data, LagRecord* record )
 
 	data->m_scary_lby = record->m_lby_offset != 0 || data->m_blacklisted_timings.size() > 0;
 
-	if ( data->m_updates_post_lby == record->m_lby_offset || data->m_body != data->m_old_body )
+	if ( ( record->m_lby_offset >= 0 && data->m_updates_post_lby == record->m_lby_offset ) || data->m_body != data->m_old_body )
 	{
 		record->m_eye_angles.y = record->m_body;
 		record->m_mode = RESOLVE_UPDATE;
@@ -1012,7 +1012,12 @@ void Resolver::ResolveStand( AimPlayer* data, LagRecord* record )
 	++data->m_updates_post_lby;
 
 	if ( record->m_mode == RESOLVE_UPDATE )
+	{
+		if ( data->m_lby_changed )
+			data->m_last_change_yaw = record->m_eye_angles.y;
+
 		return;
+	}
 
 	record->m_mode = RESOLVE_STAND;
 
@@ -1188,6 +1193,7 @@ void Resolver::ResolveStand( AimPlayer* data, LagRecord* record )
 		if ( data->m_lby_change_standing )
 		{
 			angles.emplace_back( data->m_last_change_yaw );
+			data->m_lby_change_standing = false;
 		}
 		else
 		{
@@ -1255,7 +1261,7 @@ void Resolver::ResolveStand( AimPlayer* data, LagRecord* record )
 
 	for ( int i = 0; i < 360; i += group_seperation )
 	{
-		angles.emplace_back( record->m_freestand_angle + fs_side > 0 ? -i : i );
+		angles.emplace_back( record->m_freestand_angle + ( fs_side > 0 ? -i : i ) );
 	}
 
 	record->m_eye_angles.y = SelectBest( GetTrack( data, record, clamp_preference ), data, record, angles, clamp_preference ).second;

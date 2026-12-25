@@ -124,6 +124,7 @@ public:
 		m_broke_lc{ false },
 		m_extrapolated{ false },
 		m_fake_walk{ false },
+		m_lby_offset{ 0 },
 		m_lag{},
 		m_bones{}
 	{
@@ -166,6 +167,7 @@ public:
 
 		m_setup = false;
 		m_has_sim_layers = false;
+		m_lby_offset = 0;
 
 		// player data.
 		m_player = player;

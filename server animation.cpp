@@ -1059,8 +1059,11 @@ namespace
 void ServerAnimations::ResetCompare()
 {
 	std::memset( m_compare_snap, 0, sizeof( m_compare_snap ) );
+	std::memset( m_compare_stats, 0, sizeof( m_compare_stats ) );
 	std::memset( m_compare_head, 0, sizeof( m_compare_head ) );
 	std::memset( m_compare_players, 0, sizeof( m_compare_players ) );
+	m_compare_lines = 0;
+	m_compare_unmatched = 0;
 }
 
 void ServerAnimations::OnServerAnimUpdate( void* state )
@@ -1152,7 +1155,10 @@ void ServerAnimations::OnServerSetupBones( void* ent, BoneArray* out )
 		*best = {};
 		best->m_valid = true;
 		best->m_time = time;
+		best->m_frame = *( int* )( (uintptr_t)state + SRV_ANIMSTATE_FRAME );
 		best->m_origin = origin;
+		best->m_eye_yaw = *( float* )( (uintptr_t)state + SRV_ANIMSTATE_EYE_YAW );
+		best->m_foot_yaw = *( float* )( (uintptr_t)state + SRV_ANIMSTATE_FOOT_YAW );
 	}
 
 	for ( int i = 0; i < 16; ++i )
@@ -1245,12 +1251,38 @@ void ServerAnimations::LogCompare( AimPlayer* data, LagRecord* record )
 				head_bone = box->m_bone;
 		}
 
-		const int hb = ( head_bone >= 0 && head_bone < 16 ) ? head_bone : 8;
-		head_err = ( record->m_bones[ hb ].GetOrigin() - best->m_bone_origin[ hb ] ).length();
+		auto valid_pos = []( const vec3_t& v )
+		{
+			if ( !std::isfinite( v.x ) || !std::isfinite( v.y ) || !std::isfinite( v.z ) )
+				return false;
 
+			if ( fabsf( v.x ) > 100000.f || fabsf( v.y ) > 100000.f || fabsf( v.z ) > 100000.f )
+				return false;
+
+			// bones the server or our rebuild did not write stay zero or garbage.
+			return v.x != 0.f || v.y != 0.f || v.z != 0.f;
+		};
+
+		const int hb = ( head_bone >= 0 && head_bone < 16 ) ? head_bone : 8;
+		if ( valid_pos( record->m_bones[ hb ].GetOrigin() ) && valid_pos( best->m_bone_origin[ hb ] ) )
+			head_err = ( record->m_bones[ hb ].GetOrigin() - best->m_bone_origin[ hb ] ).length();
+
+		int valid_bones = 0;
 		bone_err = 0.f;
 		for ( int i = 0; i < 16; ++i )
-			bone_err = std::max( bone_err, ( record->m_bones[ i ].GetOrigin() - best->m_bone_origin[ i ] ).length() );
+		{
+			const vec3_t ours = record->m_bones[ i ].GetOrigin();
+			const vec3_t theirs = best->m_bone_origin[ i ];
+
+			if ( !valid_pos( ours ) || !valid_pos( theirs ) )
+				continue;
+
+			bone_err = std::max( bone_err, ( ours - theirs ).length() );
+			++valid_bones;
+		}
+
+		if ( valid_bones == 0 )
+			bone_err = -1.f;
 	}
 
 	CompareStats_t& st = m_compare_stats[ index - 1 ];
@@ -1266,9 +1298,11 @@ void ServerAnimations::LogCompare( AimPlayer* data, LagRecord* record )
 	if ( head_err >= 0.f )
 	{
 		st.m_sum_head += head_err;
-		st.m_sum_bone += bone_err;
 		++st.m_bones;
 	}
+
+	if ( bone_err >= 0.f )
+		st.m_sum_bone += bone_err;
 
 	char line[ 512 ];
 

@@ -1,86 +1,242 @@
 #include "includes.h"
 
+namespace
+{
+	// safe json readers, these never throw on bad or missing values.
+	bool ReadBool( const nlohmann::json& node, bool& out )
+	{
+		if ( node.is_boolean() )
+		{
+			out = node.get<bool>();
+			return true;
+		}
+		if ( node.is_number_integer() || node.is_number_unsigned() )
+		{
+			out = node.get<int64_t>() != 0;
+			return true;
+		}
+		return false;
+	}
+
+	bool ReadInt( const nlohmann::json& node, int& out )
+	{
+		if ( node.is_number_unsigned() )
+		{
+			out = (int)node.get<uint64_t>();
+			return true;
+		}
+		if ( node.is_number_integer() )
+		{
+			out = (int)node.get<int64_t>();
+			return true;
+		}
+		if ( node.is_number_float() )
+		{
+			out = (int)node.get<double>();
+			return true;
+		}
+		return false;
+	}
+
+	bool ReadFloat( const nlohmann::json& node, float& out )
+	{
+		if ( node.is_number_float() )
+		{
+			out = (float)node.get<double>();
+			return true;
+		}
+		if ( node.is_number_integer() )
+		{
+			out = (float)node.get<int64_t>();
+			return true;
+		}
+		if ( node.is_number_unsigned() )
+		{
+			out = (float)node.get<uint64_t>();
+			return true;
+		}
+		return false;
+	}
+
+	uint32_t ReadU32( const nlohmann::json& node )
+	{
+		if ( node.is_number_unsigned() )
+			return node.get<uint32_t>();
+		if ( node.is_number_integer() )
+			return (uint32_t)node.get<int64_t>();
+		if ( node.is_number_float() )
+			return (uint32_t)node.get<double>();
+		return 0;
+	}
+
+	// color, bind and paintkit values are stored as json strings holding a json array.
+	nlohmann::json ParseVector( const nlohmann::json& node )
+	{
+		if ( !node.is_string() )
+			return nlohmann::json( nlohmann::json::value_t::discarded );
+
+		return nlohmann::json::parse( node.get_ref<const std::string&>(), nullptr, false );
+	}
+
+	bool ReadColorVector( const nlohmann::json& node, Color& out )
+	{
+		const nlohmann::json vec = ParseVector( node );
+		if ( vec.is_discarded() || !vec.is_array() || vec.size() < 4 )
+			return false;
+
+		for ( int i = 0; i < 4; ++i )
+		{
+			if ( !vec[ i ].is_number() )
+				return false;
+		}
+
+		out = Color(
+			(int)( ReadU32( vec[ 0 ] ) & 0xff ),
+			(int)( ReadU32( vec[ 1 ] ) & 0xff ),
+			(int)( ReadU32( vec[ 2 ] ) & 0xff ),
+			(int)( ReadU32( vec[ 3 ] ) & 0xff )
+		);
+		return true;
+	}
+
+	bool ReadBindVector( const nlohmann::json& node, bind_t& out )
+	{
+		const nlohmann::json vec = ParseVector( node );
+		if ( vec.is_discarded() || !vec.is_array() || vec.size() < 2 )
+			return false;
+
+		int key = 0, mode = 0;
+		if ( !ReadInt( vec[ 0 ], key ) || !ReadInt( vec[ 1 ], mode ) )
+			return false;
+
+		out = bind_t( key, mode );
+		return true;
+	}
+
+	bool ReadPaintKitVector( const nlohmann::json& node, Color out[ 4 ] )
+	{
+		const nlohmann::json vec = ParseVector( node );
+		if ( vec.is_discarded() || !vec.is_array() || vec.size() < 4 )
+			return false;
+
+		for ( int i = 0; i < 4; ++i )
+		{
+			if ( !vec[ i ].is_number() )
+				return false;
+
+			out[ i ] = Color( ReadU32( vec[ i ] ) );
+		}
+		return true;
+	}
+
+	const nlohmann::json* FindSectionEntry( const nlohmann::json& cfg, const char* section, const std::string& key )
+	{
+		if ( !cfg.is_object() )
+			return nullptr;
+
+		auto sec = cfg.find( section );
+		if ( sec == cfg.end() || !sec->is_object() )
+			return nullptr;
+
+		auto it = sec->find( key );
+		if ( it == sec->end() )
+			return nullptr;
+
+		return &( *it );
+	}
+}
+
 void GRUI::InitializeConfigSystem() {
 	g_Variables.Init();
-	
+
 	szDirectory = "C:/Grimace/Configs";
-	
-	if (!std::filesystem::exists(szDirectory))
-		std::filesystem::create_directories(szDirectory);
+
+	std::error_code ec;
+	if (!std::filesystem::exists(szDirectory, ec) || ec)
+		std::filesystem::create_directories(szDirectory, ec);
 }
 
 void GRUI::PopulateConfigs() {
 	vecConfigFiles.clear();
 
-	for (const auto& it : std::filesystem::directory_iterator(szDirectory)) {
-		std::filesystem::path file_path(it.path().filename().string());
+	std::error_code ec;
+	if (!std::filesystem::exists(szDirectory, ec) || ec)
+		return;
 
-		if (file_path.has_extension())
-			continue; // only our cfg files shouldnt have an extension
+	std::filesystem::directory_iterator it(szDirectory, ec), end;
+	while (!ec && it != end) {
+		std::error_code file_ec;
+		const bool regular = (*it).is_regular_file(file_ec);
+		if (regular && !file_ec) {
+			std::filesystem::path file_path((*it).path().filename().string());
 
-		vecConfigFiles.push_back(it.path().filename().string());
-	}
-}
-
-void CreateConfig(const std::string path) {
-	std::ofstream ofs(path);
-}
-
-void SaveConfig(const std::string path) {
-	nlohmann::json cfg = {};
-
-	try {
-		for (auto& boo : g_Variables.m_bools) {
-			cfg["bools"][boo.first] = boo.second;
+			if (!file_path.has_extension() && !file_path.filename().string().empty()) // only our cfg files shouldnt have an extension
+				vecConfigFiles.push_back(file_path.filename().string());
 		}
 
+		it.increment(ec);
+	}
+
+	std::sort(vecConfigFiles.begin(), vecConfigFiles.end());
+}
+
+bool SaveConfig(const std::string path) {
+	nlohmann::json cfg = nlohmann::json::object();
+
+	try {
+		cfg["bools"] = nlohmann::json::object();
+		for (auto& boo : g_Variables.m_bools)
+			cfg["bools"][boo.first] = boo.second;
+
+		cfg["colors"] = nlohmann::json::object();
 		for (auto& boo : g_Variables.m_colors) {
-			nlohmann::json sub = { };
+			nlohmann::json sub = nlohmann::json::array();
 
 			// fill node with all color values
-			sub.push_back(boo.second.r());
-			sub.push_back(boo.second.g());
-			sub.push_back(boo.second.b());
-			sub.push_back(boo.second.a());
-
+			sub.push_back((int)boo.second.r());
+			sub.push_back((int)boo.second.g());
+			sub.push_back((int)boo.second.b());
+			sub.push_back((int)boo.second.a());
 
 			cfg["colors"][boo.first] = sub.dump();
 		}
 
-		for (auto& boo : g_Variables.m_ints) {
+		cfg["ints"] = nlohmann::json::object();
+		for (auto& boo : g_Variables.m_ints)
 			cfg["ints"][boo.first] = boo.second;
-		}
 
-		for (auto& boo : g_Variables.m_floats) {
+		cfg["floats"] = nlohmann::json::object();
+		for (auto& boo : g_Variables.m_floats)
 			cfg["floats"][boo.first] = boo.second;
-		}
 
+		cfg["binds"] = nlohmann::json::object();
 		for (auto& boo : g_Variables.m_binds) {
-			nlohmann::json sub = { };
+			nlohmann::json sub = nlohmann::json::array();
 			sub.push_back(boo.second.key);
 			sub.push_back(boo.second.mode);
-
 
 			cfg["binds"][boo.first] = sub.dump();
 		}
 
-		for (auto& boo : g_Variables.m_strings) {
+		cfg["strings"] = nlohmann::json::object();
+		for (auto& boo : g_Variables.m_strings)
 			cfg["strings"][boo.first] = boo.second;
-		}
 
-		for (int i = 0; i < g_skins.m_weapon_name_map.size(); i++) {
-			auto info = g_skins.m_weapon_name_map[i];
+		cfg["skins"] = nlohmann::json::object();
+		for (auto& info : g_skins.m_weapon_name_map) {
 			if (info.set_paintkit > 0)
-				cfg["skins"][tfm::format("%s", info.definition_index)] = info.set_paintkit;
+				cfg["skins"][std::to_string((int)info.definition_index)] = info.set_paintkit;
 		}
 
-		for (int i = 0; i < g_skins.saved_kits.size(); i++) {
-			auto info = g_skins.saved_kits[i];
-			if (info.custom_col[0].rgba() != info.saved_col[0].rgba() 
-				|| info.custom_col[1].rgba() != info.saved_col[1].rgba() 
+		// iterate the real paintkit entries, never insert into saved_kits here.
+		cfg["paintkits"] = nlohmann::json::object();
+		for (auto& kit : g_skins.saved_kits) {
+			auto info = kit.second;
+			if (info.custom_col[0].rgba() != info.saved_col[0].rgba()
+				|| info.custom_col[1].rgba() != info.saved_col[1].rgba()
 				|| info.custom_col[2].rgba() != info.saved_col[2].rgba()
 				|| info.custom_col[3].rgba() != info.saved_col[3].rgba()) {
-				nlohmann::json sub = { };
+				nlohmann::json sub = nlohmann::json::array();
 
 				// fill node with all color values
 				sub.push_back(info.custom_col[0].rgba());
@@ -88,169 +244,189 @@ void SaveConfig(const std::string path) {
 				sub.push_back(info.custom_col[2].rgba());
 				sub.push_back(info.custom_col[3].rgba());
 
-				cfg["paintkits"][tfm::format("%i", i)] = sub.dump();
+				cfg["paintkits"][std::to_string(kit.first)] = sub.dump();
 			}
 		}
-
+	}
+	catch (const std::exception&) {
+		return false;
 	}
 
-	catch (const nlohmann::detail::exception&)
-	{
-		throw std::runtime_error("Config save fail Error.");
-		return;
-	}
-
-	std::ofstream out(path);
-
+	std::ofstream out(path, std::ios::out | std::ios::trunc);
 	if (!out.good())
-		return;
+		return false;
 
 	try {
 		out << cfg.dump(4);
 		out.close();
 	}
-
-	catch (std::ofstream::failure&)
-	{
-		throw std::runtime_error("Config save Error.");
-		return;
+	catch (const std::exception&) {
+		return false;
 	}
 
-	//cLogger.AddToLogTrack(cGlobals.FormatString("Saved %s", file_name));
-	//cLogger.AddToLogTrack(std::format("Saved config {}", file_name));
+	return out.good() || !out.fail();
 }
 
-void LoadConfig(const std::string path) {
+bool LoadConfig(const std::string path) {
 	std::ifstream in(path);
-	nlohmann::json cfg = {};
+	if (!in.good())
+		return false;
+
+	nlohmann::json cfg;
 	try {
 		cfg = nlohmann::json::parse(in, nullptr, false);
-
-		if (cfg.is_discarded() || cfg.is_null()) {
-			throw std::runtime_error("CFG_Discarded Error.");
-			return;
-		}
-
-		in.close();
+	}
+	catch (const std::exception&) {
+		return false;
 	}
 
-	catch (std::ifstream::failure&) {
-		throw std::runtime_error("CFG_Ifstream Error.");
-		return;
+	// empty file, broken json or wrong root type: nothing to load, do not crash.
+	if (cfg.is_discarded() || !cfg.is_object())
+		return false;
+
+	for (auto& boo : g_Variables.m_bools) {
+		const nlohmann::json* node = FindSectionEntry(cfg, "bools", boo.first);
+		if (!node)
+			continue;
+
+		bool value;
+		if (ReadBool(*node, value))
+			boo.second = value;
 	}
 
-	try {
-		for (auto& boo : g_Variables.m_bools) {
-			if (cfg["bools"][boo.first].is_null()) {
-				printf_s("missing bools variable: %s\n", boo.first.c_str());
+	for (auto& boo : g_Variables.m_colors) {
+		const nlohmann::json* node = FindSectionEntry(cfg, "colors", boo.first);
+		if (!node)
+			continue;
+
+		Color value;
+		if (ReadColorVector(*node, value))
+			boo.second = value;
+	}
+
+	for (auto& boo : g_Variables.m_binds) {
+		const nlohmann::json* node = FindSectionEntry(cfg, "binds", boo.first);
+		if (!node)
+			continue;
+
+		bind_t value;
+		if (ReadBindVector(*node, value))
+			boo.second = value;
+	}
+
+	for (auto& boo : g_Variables.m_ints) {
+		const nlohmann::json* node = FindSectionEntry(cfg, "ints", boo.first);
+		if (!node)
+			continue;
+
+		int value;
+		if (ReadInt(*node, value))
+			boo.second = value;
+	}
+
+	for (auto& boo : g_Variables.m_floats) {
+		const nlohmann::json* node = FindSectionEntry(cfg, "floats", boo.first);
+		if (!node)
+			continue;
+
+		float value;
+		if (ReadFloat(*node, value))
+			boo.second = value;
+	}
+
+	for (auto& boo : g_Variables.m_strings) {
+		const nlohmann::json* node = FindSectionEntry(cfg, "strings", boo.first);
+		if (!node || !node->is_string())
+			continue;
+
+		boo.second = node->get<std::string>();
+	}
+
+	for (auto& info : g_skins.m_weapon_name_map) {
+		const std::string key = std::to_string((int)info.definition_index);
+		const nlohmann::json* node = FindSectionEntry(cfg, "skins", key);
+		if (!node)
+			continue;
+
+		int value;
+		if (ReadInt(*node, value) && value >= 0)
+			info.set_paintkit = value;
+	}
+
+	auto paintkits = cfg.find("paintkits");
+	if (paintkits != cfg.end() && paintkits->is_object()) {
+		for (auto it = paintkits->begin(); it != paintkits->end(); ++it) {
+			int id = 0;
+			try {
+				id = std::stoi(it.key());
+			}
+			catch (const std::exception&) {
 				continue;
 			}
 
-			boo.second = cfg["bools"][boo.first];
-		}
-
-		for (auto& boo : g_Variables.m_colors) {
-			if (cfg["colors"][boo.first].is_null()) {
-				printf_s("missing colors variable: %s\n", boo.first.c_str());
-				continue;
-			}
-
-			const nlohmann::json vector = nlohmann::json::parse(cfg["colors"][boo.first].get<std::string>());
-			boo.second = Color(
-				vector.at(0).get<std::uint8_t>(), // r
-				vector.at(1).get<std::uint8_t>(), // g
-				vector.at(2).get<std::uint8_t>(), // b
-				vector.at(3).get<std::uint8_t>()  // a
-			);
-		}
-
-		for (auto& boo : g_Variables.m_binds) {
-			if (cfg["binds"][boo.first].is_null()) {
-				printf_s("missing binds variable: %s\n", boo.first.c_str());
-				continue;
-			}
-
-			const nlohmann::json vector = nlohmann::json::parse(cfg["binds"][boo.first].get<std::string>());
-			boo.second = bind_t(vector.at(0).get<int>(), // key
-				vector.at(1).get<int>() // mode
-			);
-			nlohmann::json sub = { };
-		}
-
-		for (auto& boo : g_Variables.m_ints) {
-			if (cfg["ints"][boo.first].is_null()) {
-				printf_s("missing ints variable: %s\n", boo.first.c_str());
-				continue;
-			}
-
-			boo.second = cfg["ints"][boo.first];
-		}
-
-		for (auto& boo : g_Variables.m_floats) {
-			if (cfg["floats"][boo.first].is_null()) {
-				printf_s("missing floats variable: %s\n", boo.first.c_str());
-				continue;
-			}
-
-			boo.second = cfg["floats"][boo.first];
-		}
-
-		for (auto& boo : g_Variables.m_strings) {
-			if (cfg["strings"][boo.first].is_null()) {
-				printf_s("missing strings variable: %s\n", boo.first.c_str());
-				continue;
-			}
-
-			boo.second = cfg["strings"][boo.first];
-		}
-
-		for (int i = 0; i < g_skins.m_weapon_name_map.size(); i++) {
-			auto info = g_skins.m_weapon_name_map[i];
-			std::string format = tfm::format("%s", info.definition_index);
-			if (cfg["skins"][format].is_null())
+			// only update real loaded paintkits, never insert into the map.
+			auto kit = g_skins.saved_kits.find(id);
+			if (kit == g_skins.saved_kits.end())
 				continue;
 
-			g_skins.m_weapon_name_map[i].set_paintkit = cfg["skins"][format];
-		}
-
-		for (int i = 0; i < g_skins.saved_kits.size(); i++) {
-			auto& info = g_skins.saved_kits[i];
-			std::string fmt = tfm::format("%i", i);
-			if (cfg["paintkits"][fmt].is_null())
+			Color cols[4];
+			if (!ReadPaintKitVector(it.value(), cols))
 				continue;
 
-			const nlohmann::json vector = nlohmann::json::parse(cfg["paintkits"][fmt].get<std::string>());
-			info.custom_col[0] = Color(vector.at(0).get<uint32_t>());
-			info.custom_col[1] = Color(vector.at(1).get<uint32_t>());
-			info.custom_col[2] = Color(vector.at(2).get<uint32_t>());
-			info.custom_col[3] = Color(vector.at(3).get<uint32_t>());
+			for (int i = 0; i < 4; ++i)
+				kit->second.custom_col[i] = cols[i];
 		}
 	}
 
-	catch (const nlohmann::detail::exception&) {
-		throw std::runtime_error("Config Exception Error.");
-		return;
-	}
+	in.close();
+	return true;
+}
+
+bool CreateConfig(const std::string path) {
+	std::error_code ec;
+	if (std::filesystem::exists(path, ec) && !ec)
+		return false; // never truncate an existing config.
+
+	// start the new config with the current settings so it is valid to load.
+	if (!SaveConfig(path))
+		return false;
+
+	return std::filesystem::exists(path, ec) && !ec;
 }
 
 void GRUI::ManageConfig(const char* pFileName, CfgManageType_t nType) {
+	if (!pFileName || !*pFileName)
+		return;
+
 	const auto path = szDirectory + "/" + pFileName;
 
 	switch (nType) {
 	case CFG_SAVE:
-		SaveConfig(path);
-		g_notify.add(tfm::format("saved config %s\n", pFileName));
+		if (SaveConfig(path))
+			g_notify.add(tfm::format("saved config %s\n", pFileName));
+		else
+			g_notify.add(tfm::format("failed to save config %s\n", pFileName));
 		break;
 	case CFG_LOAD:
-		LoadConfig(path);
-		g_notify.add(tfm::format("loaded config %s\n", pFileName));
+		if (LoadConfig(path))
+			g_notify.add(tfm::format("loaded config %s\n", pFileName));
+		else
+			g_notify.add(tfm::format("failed to load config %s\n", pFileName));
 		break;
 	case CFG_CREATE:
-		CreateConfig(path);
+		if (strpbrk(pFileName, "/\\:"))
+			break;
+
+		if (CreateConfig(path))
+			g_notify.add(tfm::format("created config %s\n", pFileName));
+		else
+			g_notify.add(tfm::format("failed to create config %s\n", pFileName));
 		break;
 	case CFG_DELETE:
-		std::filesystem::remove(path);
+	{
+		std::error_code ec;
+		std::filesystem::remove(path, ec);
 		break;
 	}
-
+	}
 }

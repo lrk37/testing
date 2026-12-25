@@ -420,11 +420,17 @@ void Skins::Init()
 
 		if ( kit->id < 10006 )
 		{
-			std::strcpy( saved_kits[ kit->id ].name, final.c_str() );
-			saved_kits[ kit->id ].fill( kit->col[ 0 ], kit->col[ 1 ], kit->col[ 2 ], kit->col[ 3 ] );
+			auto& kit_entry = saved_kits[ kit->id ];
+			std::strncpy( kit_entry.name, final.c_str(), sizeof( kit_entry.name ) - 1 );
+			kit_entry.name[ sizeof( kit_entry.name ) - 1 ] = '\0';
+			kit_entry.fill( kit->col[ 0 ], kit->col[ 1 ], kit->col[ 2 ], kit->col[ 3 ] );
 		}
 		else
-			std::strcpy( saved_gloves[ kit->id - 10006 ], final.c_str() );
+		{
+			auto& glove_name = saved_gloves[ kit->id - 10006 ];
+			std::strncpy( glove_name, final.c_str(), sizeof( glove_name ) - 1 );
+			glove_name[ sizeof( glove_name ) - 1 ] = '\0';
+		}
 	}
 
 	m_finished = true;

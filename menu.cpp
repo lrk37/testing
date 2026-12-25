@@ -1158,6 +1158,9 @@ void GRUI::MiscTab(int iColumn) {
     case 1:
         PopulateConfigs();
 
+        if (iSelectedConfig >= (int)vecConfigFiles.size())
+            iSelectedConfig = -1;
+
         if (iColumn == 0) {
             for (int i = 0; i < vecConfigFiles.size(); i++) {
                 auto& file = vecConfigFiles[i];
@@ -1178,7 +1181,7 @@ void GRUI::MiscTab(int iColumn) {
             }
         }
         if (iColumn == 1) {
-            if (iSelectedConfig != -1) {
+            if (iSelectedConfig >= 0 && iSelectedConfig < (int)vecConfigFiles.size()) {
                 auto& file = vecConfigFiles.at(iSelectedConfig);
                 ImGui::Text("%s", file.c_str());
                 ImGui::Separator();
@@ -1224,8 +1227,11 @@ void GRUI::MiscTab(int iColumn) {
                 // textbox, create config based on it.
                 static char text[200];
                 if (ImGui::InputTextWithHint("Config name", "Press enter to create", text, IM_ARRAYSIZE(text), ImGuiInputTextFlags_EnterReturnsTrue)) {
-                    ManageConfig(text, CfgManageType_t::CFG_CREATE);
-                    ImGui::CloseCurrentPopup();
+                    if (text[0] != '\0') {
+                        ManageConfig(text, CfgManageType_t::CFG_CREATE);
+                        text[0] = '\0';
+                        ImGui::CloseCurrentPopup();
+                    }
                 }
                 ImGui::EndPopup();
             }
@@ -1346,13 +1352,15 @@ void GRUI::SkinsTab(int iColumn) {
                 }
 
                 if (iSelectedSkinWeapon == 48) { // glove is 48 cuz yea
-                    for (int i = 0; i < g_skins.saved_gloves.size(); i++) {
+                    for (auto& kit : g_skins.saved_gloves) {
+                        const int i = kit.first;
+                        const char* kit_name = kit.second;
                         bool should_continue = false;
-                        if (g_skins.saved_gloves[i][0] == '\0')
+                        if (kit_name[0] == '\0')
                             continue;
 
                         for (int j = 0; j < amtintfilter; j++) {
-                            if (std::tolower(g_skins.saved_gloves[i][j]) != std::tolower(filter[j])) {
+                            if (std::tolower(kit_name[j]) != std::tolower(filter[j])) {
                                 should_continue = true;
                                 break;
                             }
@@ -1361,7 +1369,7 @@ void GRUI::SkinsTab(int iColumn) {
                         if (should_continue)
                             continue;
 
-                        std::string buffer = tfm::format("%s##%i", g_skins.saved_gloves[i], i);
+                        std::string buffer = tfm::format("%s##%i", kit_name, i);
 
                         bool active = g_skins.m_weapon_name_map[iSelectedSkinWeapon].set_paintkit == i;
                         if (active) {
@@ -1369,7 +1377,7 @@ void GRUI::SkinsTab(int iColumn) {
                             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(col.r() / 255.f, col.g() / 255.f, col.b() / 255.f, col.a() / 255.f));
                         }
 
-                        if (Selectable(buffer.c_str(), g_skins.m_weapon_name_map[iSelectedSkinWeapon].set_paintkit == i)) {
+                        if (Selectable(buffer.c_str(), active)) {
                             g_skins.m_weapon_name_map[iSelectedSkinWeapon].set_paintkit = i;
                         }
 
@@ -1378,13 +1386,15 @@ void GRUI::SkinsTab(int iColumn) {
                     }
                 }
                 else {
-                    for (int i = 1; i < g_skins.saved_kits.size(); i++) {
+                    for (auto& kit : g_skins.saved_kits) {
+                        const int i = kit.first;
+                        auto& info = kit.second;
                         bool should_continue = false;
-                        if (g_skins.saved_kits[i].name[0] == '\0')
+                        if (info.name[0] == '\0')
                             continue;
 
                         for (int j = 0; j < amtintfilter; j++) {
-                            if (std::tolower(g_skins.saved_kits[i].name[j]) != std::tolower(filter[j])) {
+                            if (std::tolower(info.name[j]) != std::tolower(filter[j])) {
                                 should_continue = true;
                                 break;
                             }
@@ -1393,7 +1403,7 @@ void GRUI::SkinsTab(int iColumn) {
                         if (should_continue)
                             continue;
 
-                        std::string buffer = tfm::format("%s##%i", g_skins.saved_kits[i].name, i);
+                        std::string buffer = tfm::format("%s##%i", info.name, i);
 
                         bool active = g_skins.m_weapon_name_map[iSelectedSkinWeapon].set_paintkit == i;
                         if (active) {
@@ -1414,20 +1424,22 @@ void GRUI::SkinsTab(int iColumn) {
 
             MAKECHILD("modulation") {
                 if (iSelectedSkinWeapon < 48) {
-                    if (Colorpicker("color1", &g_skins.saved_kits[g_skins.m_weapon_name_map[iSelectedSkinWeapon].set_paintkit].custom_col[0]))
-                        g_skins.m_update = true;
-                    ImGui::SameLine(); if (Colorpicker("color2", &g_skins.saved_kits[g_skins.m_weapon_name_map[iSelectedSkinWeapon].set_paintkit].custom_col[1]))
-                        g_skins.m_update = true;
-                    ImGui::SameLine(); if (Colorpicker("color3", &g_skins.saved_kits[g_skins.m_weapon_name_map[iSelectedSkinWeapon].set_paintkit].custom_col[2]))
-                        g_skins.m_update = true;
-                    ImGui::SameLine(); if (Colorpicker("color4", &g_skins.saved_kits[g_skins.m_weapon_name_map[iSelectedSkinWeapon].set_paintkit].custom_col[3]))
-                        g_skins.m_update = true;
+                    auto saved = g_skins.saved_kits.find(g_skins.m_weapon_name_map[iSelectedSkinWeapon].set_paintkit);
+                    if (saved != g_skins.saved_kits.end()) {
+                        auto& info = saved->second;
+                        if (Colorpicker("color1", &info.custom_col[0]))
+                            g_skins.m_update = true;
+                        ImGui::SameLine(); if (Colorpicker("color2", &info.custom_col[1]))
+                            g_skins.m_update = true;
+                        ImGui::SameLine(); if (Colorpicker("color3", &info.custom_col[2]))
+                            g_skins.m_update = true;
+                        ImGui::SameLine(); if (Colorpicker("color4", &info.custom_col[3]))
+                            g_skins.m_update = true;
 
-                    if (ImGui::Button("get original skin colors")) {
-                        g_skins.saved_kits[g_skins.m_weapon_name_map[iSelectedSkinWeapon].set_paintkit].custom_col[0] = g_skins.saved_kits[g_skins.m_weapon_name_map[iSelectedSkinWeapon].set_paintkit].saved_col[0];
-                        g_skins.saved_kits[g_skins.m_weapon_name_map[iSelectedSkinWeapon].set_paintkit].custom_col[1] = g_skins.saved_kits[g_skins.m_weapon_name_map[iSelectedSkinWeapon].set_paintkit].saved_col[1];
-                        g_skins.saved_kits[g_skins.m_weapon_name_map[iSelectedSkinWeapon].set_paintkit].custom_col[2] = g_skins.saved_kits[g_skins.m_weapon_name_map[iSelectedSkinWeapon].set_paintkit].saved_col[2];
-                        g_skins.saved_kits[g_skins.m_weapon_name_map[iSelectedSkinWeapon].set_paintkit].custom_col[3] = g_skins.saved_kits[g_skins.m_weapon_name_map[iSelectedSkinWeapon].set_paintkit].saved_col[3];
+                        if (ImGui::Button("get original skin colors")) {
+                            for (int i = 0; i < 4; i++)
+                                info.custom_col[i] = info.saved_col[i];
+                        }
                     }
                 }
             } ENDCHILD

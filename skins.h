@@ -74,16 +74,18 @@ struct weaponting_t {
 	weaponting_t() {
 		definition_index = Weapons_t::WEAPON_NONE;
 		name = nullptr;
+		set_paintkit = 0;
 	}
 
 	weaponting_t(Weapons_t w, const char* c) {
 		definition_index = w;
 		name = c;
+		set_paintkit = 0;
 	}
 };
 
 struct Skinwrapper_t {
-	char name[19]; // the highest charcount i saw was 19...
+	char name[64]; // was 19, some paintkit names need more.
 	Color custom_col[4];
 	Color saved_col[4];
 
@@ -189,7 +191,7 @@ public:
 
 	//std::array<Skinwrapper_t, 706> saved_kits; // 0 is blank but idc
 	std::unordered_map<int, Skinwrapper_t> saved_kits; // 0 is blank but idc
-	std::unordered_map<int, char[14]> saved_gloves; // 14 is the longest.
+	std::unordered_map<int, char[64]> saved_gloves;
 	bool m_finished = false;
 public:
 	void load();

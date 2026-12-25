@@ -511,7 +511,11 @@ void __fastcall hkSetVisualsData(void* ecx, void* edx, const char* composting_sh
 		int paintkit = g_skins.m_weapon_name_map[i].set_paintkit;
 		if (paintkit > 0)
 		{
-			auto info = g_skins.saved_kits[paintkit];
+			auto saved = g_skins.saved_kits.find(paintkit);
+			if (saved == g_skins.saved_kits.end())
+				continue;
+
+			auto& info = saved->second;
 			if (info.custom_col[0].rgba() != info.saved_col[0].rgba()
 				|| info.custom_col[1].rgba() != info.saved_col[1].rgba()
 				|| info.custom_col[2].rgba() != info.saved_col[2].rgba()
@@ -523,10 +527,10 @@ void __fastcall hkSetVisualsData(void* ecx, void* edx, const char* composting_sh
 
 				//g_ctx.print(tfm::format("%p\n", (uintptr_t)kit));
 
-				kit->col[0] = g_skins.saved_kits[paintkit].custom_col[0];
-				kit->col[1] = g_skins.saved_kits[paintkit].custom_col[1];
-				kit->col[2] = g_skins.saved_kits[paintkit].custom_col[2];
-				kit->col[3] = g_skins.saved_kits[paintkit].custom_col[3];
+				kit->col[0] = info.custom_col[0];
+				kit->col[1] = info.custom_col[1];
+				kit->col[2] = info.custom_col[2];
+				kit->col[3] = info.custom_col[3];
 
 				//kit->uchPhongAlbedoBoost = 255;
 				//kit->uchPhongIntensity = 255;
